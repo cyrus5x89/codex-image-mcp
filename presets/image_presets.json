@@ -1,0 +1,377 @@
+{
+  "_doc": "codex-image-mcp presets. Each preset maps to a use case from Codex's built-in imagegen taxonomy (Apache-2.0). Looks are orthogonal shortcuts (max ONE per group so shortcuts never contradict each other). Edit presets require --ref / refs.",
+  "schema_order": [
+    "Use case",
+    "Asset type",
+    "Primary request",
+    "Input images",
+    "Scene/backdrop",
+    "Subject",
+    "Style/medium",
+    "Composition/framing",
+    "Lighting/mood",
+    "Color palette",
+    "Materials/textures",
+    "Text (verbatim)",
+    "Constraints",
+    "Avoid"
+  ],
+  "presets": {
+    "photorealistic-natural": {
+      "label": "Candid / Editorial Photo",
+      "kind": "generate",
+      "aspect": "3:2",
+      "looks": ["lens", "format", "light", "finish"],
+      "lines": {
+        "Style/medium": "photorealistic candid photo",
+        "Materials/textures": "real skin texture, pores, worn fabric, everyday imperfection",
+        "Constraints": "natural color balance; no heavy retouching; no watermark",
+        "Avoid": "studio polish; staged look; plastic skin"
+      },
+      "tip": "Describe a real moment in progress: subject, action, environment, and real surface textures."
+    },
+    "product-mockup": {
+      "label": "Product Photography",
+      "kind": "generate",
+      "aspect": "1:1",
+      "looks": ["lens", "format", "light", "finish"],
+      "lines": {
+        "Style/medium": "clean product photography",
+        "Composition/framing": "product centred, clean silhouette, usable negative space",
+        "Constraints": "label text exactly as given or none; no extra logos; no watermark"
+      },
+      "tip": "Specify physical materials, packaging details, and clean silhouette; pass exact label copy via words."
+    },
+    "ads-marketing": {
+      "label": "Campaign / Ad Visual",
+      "kind": "generate",
+      "aspect": "4:5",
+      "looks": ["lens", "format", "light", "finish"],
+      "need": ["brand or product", "audience", "exact tagline (or none)"],
+      "lines": {
+        "Style/medium": "polished campaign photography",
+        "Composition/framing": "ad layout with integrated headline space",
+        "Constraints": "render the tagline exactly once if given; clean legible typography; no extra text; no unrelated logos; no watermark"
+      },
+      "tip": "Write like a creative brief: product, setting, mood, and exact verbatim tagline (or omit words for copy-free plate)."
+    },
+    "ui-mockup": {
+      "label": "App / Web UI Mockup",
+      "kind": "generate",
+      "aspect": "16:9",
+      "looks": ["format"],
+      "lines": {
+        "Style/medium": "shippable UI mockup",
+        "Constraints": "real readable labels; consistent spacing; no lorem ipsum"
+      },
+      "tip": "Specify fidelity (production UI vs wireframe), layout hierarchy, and real copy."
+    },
+    "infographic-diagram": {
+      "label": "Infographic / Diagram",
+      "kind": "generate",
+      "aspect": "4:5",
+      "looks": ["format"],
+      "need": ["audience", "every label verbatim"],
+      "lines": {
+        "Style/medium": "clean editorial infographic",
+        "Constraints": "all text verbatim, no extra words; readable at phone size"
+      },
+      "tip": "State reading flow and every label verbatim; use code/SVG when exact plotted data accuracy matters."
+    },
+    "scientific-educational": {
+      "label": "Scientific / Educational",
+      "kind": "generate",
+      "aspect": "16:9",
+      "looks": ["format"],
+      "lines": {
+        "Style/medium": "clear educational illustration",
+        "Constraints": "scientifically accurate; required labels only; scan-friendly whitespace"
+      },
+      "tip": "State teaching objective, required callouts, arrows, and accuracy constraints."
+    },
+    "productivity-visual": {
+      "label": "Slide / Process Visual",
+      "kind": "generate",
+      "aspect": "16:9",
+      "looks": ["format"],
+      "lines": {
+        "Style/medium": "polished business slide",
+        "Constraints": "real labels and data only; readable typography; tidy spacing"
+      },
+      "tip": "Name the exact visual type (slide, matrix, workflow) and provide real labels and figures."
+    },
+    "logo-brand": {
+      "label": "Logo / Brand Mark",
+      "kind": "generate",
+      "aspect": "1:1",
+      "looks": [],
+      "lines": {
+        "Style/medium": "flat vector-friendly mark",
+        "Composition/framing": "centred mark, generous negative space",
+        "Constraints": "simple scalable silhouette; no mockup; no gradients unless asked"
+      },
+      "tip": "Keep silhouette simple and scalable; trace final production marks to clean SVG."
+    },
+    "illustration-story": {
+      "label": "Storybook / Editorial Illustration",
+      "kind": "generate",
+      "aspect": "3:2",
+      "looks": ["format", "light"],
+      "lines": {
+        "Style/medium": "storybook illustration",
+        "Constraints": "one clear action per scene; consistent character design"
+      },
+      "tip": "Specify one clear beat and action; pass character/style refs across a multi-frame series."
+    },
+    "stylized-concept": {
+      "label": "Concept Art / Stylized 3D",
+      "kind": "generate",
+      "aspect": "16:9",
+      "looks": ["lens", "format", "light", "finish"],
+      "lines": {
+        "Style/medium": "stylized concept render"
+      },
+      "tip": "Name the exact craft medium and surface shaders (clay, oil paint, matte 3D, architectural render)."
+    },
+    "historical-scene": {
+      "label": "Period / Historical Scene",
+      "kind": "generate",
+      "aspect": "16:9",
+      "looks": ["lens", "format", "light", "finish"],
+      "need": ["place", "year or period"],
+      "lines": {
+        "Style/medium": "period-accurate photographic scene",
+        "Constraints": "clothing, props and architecture match the era; no anachronisms"
+      },
+      "tip": "Anchor exact place and year; lock era-accurate garments, signage, and props."
+    },
+    "storyboard": {
+      "label": "6-Panel Film Storyboard",
+      "kind": "generate",
+      "aspect": "16:9",
+      "looks": ["light"],
+      "need": ["scene: place, time, light", "6 panels: shot size + angle + move + action", "exact caption per panel (words)"],
+      "lines": {
+        "Style/medium": "film storyboard sheet, 2 rows x 3 panels, clean grey-tone pencil and marker, flat pastel look, simple figures with clothes; each panel 16:9 with a thin black border, under each panel a white strip with the shot number, size, angle, camera-move arrow and the caption, printed exactly",
+        "Constraints": "same set and same character design in every panel; keep screen direction (180-degree rule); draw camera-move arrows (push, pan, orbit) inside the panel; no extra text"
+      },
+      "tip": "One image = one 6-shot scene. Put shot numbers, sizes, camera moves, and captions in words."
+    },
+    "text-localization": {
+      "label": "Translate / Replace Text in Image",
+      "kind": "edit",
+      "looks": [],
+      "lines": {
+        "Constraints": "change only the text; keep layout, typography, spacing and hierarchy; no extra words"
+      },
+      "tip": "Replace only the specified text while preserving original layout, typography, and background."
+    },
+    "identity-preserve": {
+      "label": "Keep Person, Change Scene / Outfit",
+      "kind": "edit",
+      "looks": ["light"],
+      "lines": {
+        "Constraints": "keep face, body, pose, hair and expression identical; change only what is asked; match lighting and shadows"
+      },
+      "tip": "Lock subject identity (face, build, hair, pose) and describe only the targeted change."
+    },
+    "precise-object-edit": {
+      "label": "Remove / Replace Single Object",
+      "kind": "edit",
+      "looks": [],
+      "lines": {
+        "Constraints": "change only the named object; keep surrounding texture, lighting and everything else unchanged"
+      },
+      "tip": "Name the exact object to add, remove, or swap; preserve everything else untouched."
+    },
+    "lighting-weather": {
+      "label": "Relight / Change Weather",
+      "kind": "edit",
+      "looks": ["light"],
+      "lines": {
+        "Constraints": "change only light, shadows, atmosphere and weather; keep geometry, framing and subject identity"
+      },
+      "tip": "Change time of day, key light, or weather while keeping geometry and framing locked."
+    },
+    "background-extraction": {
+      "label": "Transparent Background Cutout",
+      "kind": "edit",
+      "looks": [],
+      "lines": {
+        "Constraints": "clean cutout on a genuinely transparent background; preserve fine edges and label text; no halos; no restyling"
+      },
+      "tip": "Requests genuine alpha transparency while preserving hair, fine edges, and label legibility."
+    },
+    "style-transfer": {
+      "label": "Style Transfer",
+      "kind": "edit",
+      "looks": ["finish"],
+      "lines": {
+        "Constraints": "apply the reference style (palette, texture, brushwork); no extra elements"
+      },
+      "tip": "Specify which attributes to transfer (palette, stroke, grain) and which layout elements to keep."
+    },
+    "compositing": {
+      "label": "Multi-Image Compositing",
+      "kind": "edit",
+      "min_refs": 2,
+      "looks": ["light"],
+      "lines": {
+        "Constraints": "match lighting, perspective and scale; keep the base framing unchanged"
+      },
+      "tip": "Reference images by index (Image 1 = base target, Image 2+ = inserts) and describe exact placement."
+    },
+    "sketch-to-render": {
+      "label": "Sketch to Finished Render",
+      "kind": "edit",
+      "looks": ["light", "finish"],
+      "lines": {
+        "Constraints": "keep layout, proportions and perspective of the sketch; no new elements"
+      },
+      "tip": "Preserve sketch layout and perspective; specify target surface materials and lighting."
+    }
+  },
+  "looks": {
+    "lens": {
+      "24mm": {
+        "label": "24mm Wide Environmental",
+        "lines": {
+          "Composition/framing": "24mm wide-angle, environmental, subject small in a big space"
+        }
+      },
+      "35mm": {
+        "label": "35mm Documentary",
+        "lines": {
+          "Composition/framing": "35mm lens, natural perspective, documentary framing"
+        }
+      },
+      "50mm": {
+        "label": "50mm Natural Eye-Level",
+        "lines": {
+          "Composition/framing": "50mm lens at eye level, medium shot, natural proportions"
+        }
+      },
+      "85mm": {
+        "label": "85mm Portrait Shallow DOF",
+        "lines": {
+          "Composition/framing": "85mm portrait lens, head and shoulders, shallow depth of field, creamy background blur"
+        }
+      },
+      "macro": {
+        "label": "100mm Macro Detail",
+        "lines": {
+          "Composition/framing": "100mm macro, extreme close-up of the detail, razor-thin focus"
+        }
+      }
+    },
+    "format": {
+      "ads": {
+        "label": "Feed Ad 4:5",
+        "aspect": "4:5",
+        "lines": {
+          "Asset type": "Meta / Instagram feed ad, vertical 4:5",
+          "Composition/framing": "key subject and copy inside the centre; nothing important at the edges"
+        }
+      },
+      "story": {
+        "label": "Reels / Story 9:16",
+        "aspect": "9:16",
+        "lines": {
+          "Asset type": "Reels / TikTok / Story frame, vertical 9:16",
+          "Composition/framing": "keep text and faces out of the top 14% and bottom 20% (platform buttons)"
+        }
+      },
+      "thumb": {
+        "label": "YouTube Thumbnail 16:9",
+        "aspect": "16:9",
+        "lines": {
+          "Asset type": "YouTube thumbnail 16:9",
+          "Composition/framing": "one bold subject, high contrast, readable at small size; at most 3 words of text"
+        }
+      },
+      "square": {
+        "label": "Square 1:1",
+        "aspect": "1:1",
+        "lines": {
+          "Asset type": "square post 1:1"
+        }
+      },
+      "hero": {
+        "label": "Web Hero Banner 16:9",
+        "aspect": "16:9",
+        "lines": {
+          "Asset type": "website hero 16:9",
+          "Composition/framing": "wide composition with empty space for page copy"
+        }
+      }
+    },
+    "light": {
+      "studio": {
+        "label": "Seamless Softbox Studio",
+        "lines": {
+          "Scene/backdrop": "seamless studio backdrop",
+          "Lighting/mood": "large softbox key light, soft fill, gentle shadow"
+        }
+      },
+      "golden": {
+        "label": "Golden Hour Sun",
+        "lines": {
+          "Lighting/mood": "golden hour sunlight, warm low sun, long soft shadows"
+        }
+      },
+      "window": {
+        "label": "Soft Side Window Light",
+        "lines": {
+          "Lighting/mood": "soft window light from one side, calm, natural falloff"
+        }
+      },
+      "flash": {
+        "label": "Direct On-Camera Flash",
+        "lines": {
+          "Lighting/mood": "direct on-camera flash, crisp shadows, candid party look"
+        }
+      },
+      "night": {
+        "label": "Night Practicals & Neon",
+        "lines": {
+          "Lighting/mood": "night scene lit by practical lights and neon, deep shadows"
+        }
+      }
+    },
+    "finish": {
+      "film": {
+        "label": "Kodak Portra 400 Film",
+        "lines": {
+          "Style/medium": "shot on Kodak Portra 400 film, fine grain, soft highlight roll-off"
+        }
+      },
+      "clean": {
+        "label": "Commercial Clean",
+        "lines": {
+          "Style/medium": "high-end commercial finish, crisp detail, controlled reflections"
+        }
+      },
+      "phone": {
+        "label": "Candid Smartphone UGC",
+        "lines": {
+          "Style/medium": "shot on a smartphone by a real customer, slightly imperfect framing, natural phone HDR",
+          "Avoid": "studio polish"
+        }
+      },
+      "clay": {
+        "label": "Soft 3D Clay Render",
+        "lines": {
+          "Style/medium": "soft 3D clay render, rounded shapes, matte materials"
+        }
+      }
+    }
+  },
+  "aspect_px": {
+    "1:1": [1024, 1024],
+    "3:2": [1536, 1024],
+    "2:3": [1024, 1536],
+    "4:5": [1024, 1280],
+    "9:16": [1024, 1792],
+    "16:9": [1792, 1024]
+  }
+}

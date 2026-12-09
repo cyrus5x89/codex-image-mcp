@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "codex-image": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/scripts/mcp.mjs"
+      ]
+    }
+  }
+}

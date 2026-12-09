@@ -1,0 +1,52 @@
+{
+  "name": "codex-image-mcp",
+  "version": "0.1.0",
+  "description": "Zero-dependency MCP server and CLI for generating and editing images via OpenAI Codex CLI built-in image_gen (ChatGPT subscription), with optional opt-in OPENAI_API_KEY fallback.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Cyrus <https://github.com/cyrus5x89>",
+  "homepage": "https://github.com/cyrus5x89/codex-image-mcp",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cyrus5x89/codex-image-mcp.git"
+  },
+  "keywords": [
+    "mcp",
+    "codex",
+    "chatgpt",
+    "image-generation",
+    "gpt-image",
+    "openai",
+    "claude-code",
+    "antigravity",
+    "opencode"
+  ],
+  "bin": {
+    "codex-image-mcp": "./scripts/mcp.mjs",
+    "codex-image": "./scripts/cli.mjs"
+  },
+  "files": [
+    "scripts/",
+    "src/",
+    "presets/",
+    "docs/",
+    "skills/",
+    "assets/",
+    "setup.mjs",
+    "plugin.json",
+    "mcp_config.json",
+    ".claude-plugin/",
+    ".codex-plugin/",
+    ".agents/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test",
+    "setup": "node setup.mjs",
+    "setup:dry": "node setup.mjs --dry-run"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

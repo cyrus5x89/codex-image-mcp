@@ -1,0 +1,29 @@
+{
+  "name": "codex-image-mcp",
+  "version": "0.1.0",
+  "description": "Zero-dependency MCP server and CLI for generating and editing raster images via OpenAI Codex CLI built-in image_gen (ChatGPT subscription, no API key), with optional opt-in OPENAI_API_KEY fallback.",
+  "author": {
+    "name": "Cyrus",
+    "url": "https://github.com/cyrus5x89"
+  },
+  "homepage": "https://github.com/cyrus5x89/codex-image-mcp",
+  "repository": "https://github.com/cyrus5x89/codex-image-mcp",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "codex",
+    "chatgpt",
+    "image-generation",
+    "gpt-image",
+    "openai",
+    "presets"
+  ],
+  "mcpServers": {
+    "codex-image": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/mcp.mjs"
+      ]
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "codex-image-mcp",
+  "interface": {
+    "displayName": "Codex Image MCP"
+  },
+  "plugins": [
+    {
+      "name": "codex-image-mcp",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

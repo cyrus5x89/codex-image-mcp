@@ -1,0 +1,41 @@
+{
+  "name": "codex-image-mcp",
+  "version": "0.1.0",
+  "description": "Zero-dependency MCP server, CLI, and skill for generating and editing raster images via OpenAI Codex CLI built-in image_gen (ChatGPT subscription, no API key), with optional opt-in OPENAI_API_KEY fallback.",
+  "author": {
+    "name": "Cyrus",
+    "url": "https://github.com/cyrus5x89"
+  },
+  "homepage": "https://github.com/cyrus5x89/codex-image-mcp",
+  "repository": "https://github.com/cyrus5x89/codex-image-mcp",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "codex",
+    "chatgpt",
+    "image-generation",
+    "gpt-image",
+    "openai",
+    "presets"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Codex Image MCP",
+    "shortDescription": "Structured image generation & editing via Codex built-in image_gen",
+    "longDescription": "Zero-dependency MCP server, CLI, and Agent Skill providing 20 structured presets, 4 orthogonal look groups, atomic path claiming, session-scoped recovery, quota detection, and optional opt-in OPENAI_API_KEY fallback.",
+    "developerName": "Cyrus",
+    "category": "Productivity",
+    "capabilities": [
+      "Instructions"
+    ],
+    "websiteURL": "https://github.com/cyrus5x89/codex-image-mcp",
+    "defaultPrompt": [
+      "List available codex-image presets and look groups.",
+      "Generate a 4:5 product mockup using codex-image presets and looks.",
+      "Edit this local photo's lighting to golden hour while preserving framing."
+    ],
+    "brandColor": "#111111",
+    "composerIcon": "./assets/logo.svg",
+    "logo": "./assets/logo.svg"
+  }
+}
