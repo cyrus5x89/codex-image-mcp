@@ -1,7 +1,7 @@
 {
   "name": "codex-image-mcp",
   "displayName": "Codex Image MCP",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-dependency MCP server and CLI for generating and editing raster images via OpenAI Codex CLI built-in image_gen (ChatGPT subscription, no API key), with optional opt-in OPENAI_API_KEY fallback.",
   "logo": "assets/logo.svg",
   "author": {

@@ -2,7 +2,8 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { listPresets, loadPresets } from '../src/prompt.mjs';
-import { doctor } from '../src/codex.mjs';
+import { doctor, loginCodex } from '../src/codex.mjs';
+import { clearAccountCooldown, listAccounts, removeAccount, setActiveAccount } from '../src/accounts.mjs';
 import { getConfigStatus, resolveDefaultOutDir, setOutDir } from '../src/config.mjs';
 import { resolveOpenAiKey } from '../src/openai.mjs';
 import { runImage } from '../src/run.mjs';
@@ -11,7 +12,7 @@ const PKG_PATH = fileURLToPath(new URL('../package.json', import.meta.url));
 const GUIDE_PATH = fileURLToPath(new URL('../docs/GUIDE.md', import.meta.url));
 const GUIDE_URI = 'codex-image://guide';
 
-let VERSION = '0.1.0';
+let VERSION = '0.2.0';
 try {
   VERSION = JSON.parse(fs.readFileSync(PKG_PATH, 'utf8')).version || VERSION;
 } catch {}
@@ -67,6 +68,10 @@ const SHARED_PROPS = {
   dry_run: {
     type: 'boolean',
     description: 'Compile and return the structured 14-field prompt spec without invoking Codex or any API.',
+  },
+  account: {
+    type: 'string',
+    description: 'Optional Codex account name (e.g. "default", "acc2"). Omit to use the active account with automatic quota failover across all logged-in accounts.',
   },
   api: {
     type: 'string',
@@ -137,7 +142,7 @@ const TOOLS = {
     },
   },
   codex_image_doctor: {
-    description: 'Check Codex CLI installation, version, ~/.codex auth/generated_images readiness, default output folder, and whether opt-in OPENAI_API_KEY is configured (never exposes secret values).',
+    description: 'Check Codex CLI installation, version, multi-account pool status (ready/cooldown), default output folder, and whether opt-in OPENAI_API_KEY is configured (never exposes secret values).',
     schema: S({
       cwd: {
         type: 'string',
@@ -146,6 +151,56 @@ const TOOLS = {
     }),
     async handler(args) {
       return doctor({ hasOpenAiKey: Boolean(resolveOpenAiKey()), defaultOut: resolveDefaultOutDir(args.cwd || process.cwd()) });
+    },
+  },
+  codex_image_login: {
+    description: 'Sign in a new or existing ChatGPT Codex account into an isolated profile for automatic multi-account quota failover. Opens browser OAuth; for headless/SSH device-code login, run `codex-image login [name] --device-auth` in an interactive terminal.',
+    schema: S({
+      name: {
+        type: 'string',
+        description: 'Short lowercase account name (e.g. "acc2", "work", or "default"). Omit to auto-assign the next free name ("account-2", "account-3", ...).',
+      },
+      activate: {
+        type: 'boolean',
+        description: 'Set this account as the active account immediately after login.',
+      },
+      timeout_sec: {
+        type: 'integer',
+        minimum: 5,
+        maximum: 600,
+        description: 'Seconds to wait for OAuth completion (default 180).',
+      },
+    }),
+    async handler(args) {
+      return loginCodex({
+        name: args.name ?? null,
+        deviceAuth: false,
+        interactive: false,
+        activate: Boolean(args.activate),
+        timeoutSec: args.timeout_sec ?? 180,
+      });
+    },
+  },
+  codex_image_accounts: {
+    description: 'Manage multiple Codex ChatGPT accounts used for automatic image generation failover when an account hits its usage limit (list accounts, switch active account, remove a saved account, or clear cooldown).',
+    schema: S({
+      action: {
+        type: 'string',
+        enum: ['list', 'use', 'remove', 'clear_cooldown'],
+        description: 'Action to perform (default "list").',
+      },
+      name: {
+        type: 'string',
+        description: 'Account name (required for "use" and "remove"; optional for "clear_cooldown").',
+      },
+    }),
+    async handler(args) {
+      const action = args.action || 'list';
+      if (action === 'list') return listAccounts();
+      if (action === 'use') return setActiveAccount(args.name);
+      if (action === 'remove') return removeAccount(args.name);
+      if (action === 'clear_cooldown') return clearAccountCooldown(args.name ?? null);
+      return { ok: false, errors: [{ msg: `unknown action ${JSON.stringify(action)}` }] };
     },
   },
   codex_image_config: {
@@ -198,7 +253,7 @@ async function handleMessage(msg) {
         protocolVersion,
         capabilities: { tools: {}, resources: {} },
         serverInfo: { name: 'codex-image', version: VERSION },
-        instructions: 'Read codex-image://guide for Look Bible & ingredient-first prompting rules. Default backend uses Codex CLI built-in image_gen (ChatGPT subscription, $0 API key). Use api="openai" only when the user explicitly opts in to paid OPENAI_API_KEY calls.',
+        instructions: 'Read codex-image://guide for Look Bible & ingredient-first prompting rules. Default backend uses Codex CLI built-in image_gen (ChatGPT subscription, $0 API key) with automatic multi-account failover on quota limits (add accounts via codex_image_login or `codex-image login [name]`). Use api="openai" only when the user explicitly opts in to paid OPENAI_API_KEY calls.',
       },
     };
   }

@@ -29,6 +29,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 const args = process.argv.slice(2);
 if (args[0] === '--version') { console.log('codex-cli 0.99.0-test'); process.exit(0); }
+if (args[0] === 'login') {
+  const home = process.env.CODEX_HOME;
+  fs.mkdirSync(home, { recursive: true });
+  const payload = Buffer.from(JSON.stringify({ email: 'mcp-acc@example.com', 'https://api.openai.com/auth': { chatgpt_plan_type: 'plus' } })).toString('base64url');
+  fs.writeFileSync(path.join(home, 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { id_token: 'h.' + payload + '.s', access_token: 'tok' } }));
+  console.log('Logged in');
+  process.exit(0);
+}
 const cwd = process.cwd();
 const msg = fs.readFileSync(0, 'utf8');
 const outMatch = msg.match(/copy the final PNG to \\.\\/([^\\s]+)/);
@@ -79,6 +87,8 @@ console.log(outFile);
       'codex_image_generate',
       'codex_image_edit',
       'codex_image_doctor',
+      'codex_image_login',
+      'codex_image_accounts',
       'codex_image_config',
     ]);
 
@@ -187,6 +197,38 @@ console.log(outFile);
     const genCfg = parsePayload(await recv());
     assert.equal(genCfg.ok, true, JSON.stringify(genCfg));
     assert.equal(path.dirname(genCfg.images[0].file), customOut);
+
+    // Multi-account login & accounts management via MCP
+    send({
+      id: 120,
+      method: 'tools/call',
+      params: { name: 'codex_image_login', arguments: { name: 'acc2', activate: true } },
+    });
+    const loginRes = parsePayload(await recv());
+    assert.equal(loginRes.ok, true, JSON.stringify(loginRes));
+    assert.equal(loginRes.account, 'acc2');
+    assert.equal(loginRes.email, 'mcp-acc@example.com');
+    assert.equal(loginRes.plan, 'plus');
+    assert.equal(loginRes.active, 'acc2');
+
+    send({
+      id: 121,
+      method: 'tools/call',
+      params: { name: 'codex_image_accounts', arguments: { action: 'list' } },
+    });
+    const listAcc = parsePayload(await recv());
+    assert.equal(listAcc.ok, true);
+    assert.equal(listAcc.active, 'acc2');
+    assert.ok(listAcc.accounts.some((a) => a.name === 'acc2' && a.ready));
+
+    send({
+      id: 122,
+      method: 'tools/call',
+      params: { name: 'codex_image_accounts', arguments: { action: 'remove', name: 'acc2' } },
+    });
+    const rmAcc = parsePayload(await recv());
+    assert.equal(rmAcc.ok, true);
+    assert.equal(rmAcc.removed, 'acc2');
 
     // Relative out_dir without cwd rejected in MCP mode
     send({

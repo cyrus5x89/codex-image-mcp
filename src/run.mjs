@@ -4,6 +4,7 @@ import { aspectDrift, claimImagePaths, expandHome, hasControlPathChars, imageOk 
 import { resolveDefaultOutDir } from './config.mjs';
 import { buildPrompt, loadPresets, parseLooks, slugifyName, validateName } from './prompt.mjs';
 import { findCodexBin, QUOTA_EXIT, runCodex } from './codex.mjs';
+import { formatLocalEpoch, getCandidateAccounts, markAccountCooldown, markAccountUsed } from './accounts.mjs';
 import { resolveOpenAiKey, runOpenAi, validateApiKey, validateLocalTestUrl } from './openai.mjs';
 
 const VALID_APIS = new Set(['codex', 'openai']);
@@ -130,6 +131,7 @@ export async function runImage(opts = {}) {
     };
   }
 
+  let codexPool = null;
   if (api === 'openai') {
     const urlCheck = validateLocalTestUrl('CODEX_IMAGE_OPENAI_URL');
     if (!urlCheck.ok) {
@@ -145,14 +147,43 @@ export async function runImage(opts = {}) {
         errors: [{ msg: keyErr, fix: 'set OPENAI_API_KEY in your environment or ~/.env, or use default api="codex"' }],
       };
     }
-  } else if (!findCodexBin()) {
-    return {
-      ok: false,
-      errors: [{
-        msg: 'codex CLI not found (install with: npm i -g @openai/codex, then run: codex login)',
-        fix: 'npm install -g @openai/codex && codex login',
-      }],
-    };
+  } else {
+    if (!findCodexBin()) {
+      return {
+        ok: false,
+        errors: [{
+          msg: 'codex CLI not found (install with: npm i -g @openai/codex, then run: codex login)',
+          fix: 'npm install -g @openai/codex && codex-image login',
+        }],
+      };
+    }
+    codexPool = getCandidateAccounts({ account: opts.account ?? null });
+    if (!codexPool.ok) {
+      return { ok: false, errors: [codexPool.error] };
+    }
+    if (codexPool.ready.length === 0 && codexPool.cooling.length > 0) {
+      const earliest = codexPool.cooling[0];
+      const names = codexPool.cooling.map((a) => a.name).join(', ');
+      const resetNote = earliest.cooldown_until_local
+        ? `; earliest reset at ${earliest.cooldown_until_local} local time`
+        : '';
+      const msg = codexPool.cooling.length === 1
+        ? `codex account "${earliest.name}" is in quota cooldown${resetNote}`
+        : `all ${codexPool.cooling.length} Codex accounts (${names}) are in quota cooldown${resetNote}`;
+      return {
+        ok: false,
+        api,
+        quota: true,
+        exit: QUOTA_EXIT,
+        summary: msg,
+        errors: [{
+          msg,
+          fix: 'wait until resets_at, add another ChatGPT account with `codex-image login <name>`, or opt in to api="openai"',
+          quota: true,
+          ...(earliest.cooldown_until_local ? { resets_at: earliest.cooldown_until_local } : {}),
+        }],
+      };
+    }
   }
 
   const baseDir = opts.out
@@ -163,6 +194,124 @@ export async function runImage(opts = {}) {
 
   const presets = loadPresets();
   const maxWorkers = resolveMaxWorkers();
+  const exhaustedInRun = new Map();
+
+  const runCodexWithFailover = async (outPath) => {
+    const tried = [];
+    let lastQuota = null;
+    let lastErr = null;
+    let totalSecs = 0;
+
+    for (const acc of codexPool.ready) {
+      if (exhaustedInRun.has(acc.name)) continue;
+      const res = await runCodex({
+        spec: built.spec,
+        out: outPath,
+        refs,
+        cwd,
+        timeoutSec: opts.timeoutSec ?? null,
+        codexHome: acc.is_default ? null : acc.codex_home,
+        useFileStore: !acc.is_default,
+      });
+      totalSecs += res.secs || 0;
+      if (!res.error) {
+        markAccountUsed(acc.name, { updateActive: !codexPool.explicit });
+        return {
+          ...res,
+          secs: totalSecs,
+          account: acc.name,
+          ...(tried.length > 0 ? { switched_from: tried } : {}),
+        };
+      }
+      if (res.quota) {
+        exhaustedInRun.set(acc.name, {
+          reason: 'quota',
+          resetsAt: res.resetsAt ?? null,
+          resetsAtEpoch: res.resetsAtEpoch ?? null,
+          error: res.error,
+        });
+        markAccountCooldown(acc.name, { resetsAtEpoch: res.resetsAtEpoch, error: res.error });
+        tried.push({
+          name: acc.name,
+          reason: 'quota',
+          resetsAt: res.resetsAt ?? null,
+          resetsAtEpoch: res.resetsAtEpoch ?? null,
+        });
+        lastQuota = res;
+        continue;
+      }
+      if (res.authError && codexPool.ready.some((c) => c.name !== acc.name && !exhaustedInRun.has(c.name))) {
+        exhaustedInRun.set(acc.name, { reason: 'auth', resetsAt: null, resetsAtEpoch: null, error: res.error });
+        tried.push({ name: acc.name, reason: 'auth', error: res.error });
+        lastErr = res;
+        continue;
+      }
+      return { ...res, secs: totalSecs, account: acc.name, ...(tried.length > 0 ? { switched_from: tried } : {}) };
+    }
+
+    const quotaRecords = [
+      ...tried.filter((t) => t.reason === 'quota'),
+      ...[...exhaustedInRun.entries()]
+        .filter(([, info]) => info.reason === 'quota')
+        .map(([name, info]) => ({ name, ...info })),
+    ];
+    const authRecords = [
+      ...tried.filter((t) => t.reason === 'auth'),
+      ...[...exhaustedInRun.entries()]
+        .filter(([, info]) => info.reason === 'auth')
+        .map(([name, info]) => ({ name, ...info })),
+    ];
+
+    if (quotaRecords.length > 0 || codexPool.cooling.length > 0) {
+      if (!codexPool.hasMultiple) {
+        if (lastQuota) {
+          return { ...lastQuota, secs: totalSecs, account: tried[0]?.name || codexPool.ready[0]?.name };
+        }
+        const single = quotaRecords[0];
+        if (single) {
+          return {
+            error: single.error,
+            secs: totalSecs,
+            model: null,
+            quota: true,
+            resetsAt: single.resetsAt ?? null,
+            account: single.name,
+          };
+        }
+      }
+      const epochs = [
+        ...quotaRecords.map((t) => t.resetsAtEpoch),
+        ...codexPool.cooling.map((c) => c.cooldown_until),
+      ].filter((v) => Number.isFinite(v));
+      const earliestEpoch = epochs.length > 0 ? Math.min(...epochs) : null;
+      const earliestReset = earliestEpoch
+        ? formatLocalEpoch(earliestEpoch)
+        : (quotaRecords.find((t) => t.resetsAt)?.resetsAt || codexPool.cooling[0]?.cooldown_until_local || null);
+      const quotaNames = [...new Set([...quotaRecords.map((t) => t.name), ...codexPool.cooling.map((c) => c.name)])];
+      const authNames = [...new Set(authRecords.map((t) => t.name))].filter((n) => !quotaNames.includes(n));
+      const allNames = [...quotaNames, ...authNames];
+      const resetNote = earliestReset ? `: earliest reset at ${earliestReset} local time` : '';
+      const msg = authNames.length > 0
+        ? `all ${allNames.length} Codex accounts unavailable (quota: ${quotaNames.join(', ')}; auth failed: ${authNames.join(', ')})${resetNote}`
+        : `all ${quotaNames.length} Codex accounts hit usage limit (${quotaNames.join(', ')})${resetNote}`;
+      return {
+        error: msg,
+        secs: totalSecs,
+        model: null,
+        quota: true,
+        resetsAt: earliestReset,
+        triedAccounts: allNames,
+      };
+    }
+
+    if (lastErr) return lastErr;
+    const firstAuth = authRecords[0];
+    if (firstAuth) {
+      return { error: firstAuth.error, secs: totalSecs, model: null, quota: false, account: firstAuth.name };
+    }
+    return { error: 'no available Codex account', secs: totalSecs, model: null, quota: false };
+  };
+
   const jobs = await runPool(outs, maxWorkers, async (outPath) => {
     if (api === 'openai') {
       return runOpenAi({
@@ -177,13 +326,7 @@ export async function runImage(opts = {}) {
         presets,
       });
     }
-    return runCodex({
-      spec: built.spec,
-      out: outPath,
-      refs,
-      cwd,
-      timeoutSec: opts.timeoutSec ?? null,
-    });
+    return runCodexWithFailover(outPath);
   });
 
   const images = [];
@@ -202,15 +345,19 @@ export async function runImage(opts = {}) {
         runErrors.push({
           msg: `${name}: ${res.error}`,
           fix: api === 'codex'
-            ? 'stop the batch and wait until resets_at, or explicitly opt in to api="openai" with OPENAI_API_KEY'
+            ? 'stop the batch and wait until resets_at, add another account with `codex-image login <name>`, or explicitly opt in to api="openai" with OPENAI_API_KEY'
             : 'OpenAI API rate limit/quota hit; wait and retry later',
           quota: true,
           ...(res.resetsAt ? { resets_at: res.resetsAt } : {}),
+          ...(res.triedAccounts ? { tried_accounts: res.triedAccounts } : {}),
         });
       } else {
         runErrors.push({
           msg: `${name}: ${res.error}`,
-          fix: api === 'codex' ? 'retry or run codex_image_doctor to verify Codex CLI login' : 'check OPENAI_API_KEY, model, and parameters',
+          fix: api === 'codex'
+            ? (res.authError ? `re-authenticate with \`codex-image login ${res.account || 'default'}\`` : 'retry or run codex_image_doctor to verify Codex CLI login')
+            : 'check OPENAI_API_KEY, model, and parameters',
+          ...(res.account ? { account: res.account } : {}),
         });
       }
       continue;
@@ -228,6 +375,19 @@ export async function runImage(opts = {}) {
       continue;
     }
 
+    const switchedNames = Array.isArray(res.switched_from) && res.switched_from.length > 0
+      ? res.switched_from.map((s) => s.name)
+      : null;
+    if (switchedNames) {
+      const details = res.switched_from.map((s) => `${s.name} (${s.reason})`).join(', ');
+      warnings.push({
+        msg: `${name}: auto-switched Codex account from ${details} -> ${res.account}`,
+        fix: res.switched_from.some((s) => s.reason === 'auth')
+          ? `re-login expired account(s) via \`codex-image login <name>\``
+          : 'exhausted account(s) placed in automatic cooldown until resets_at',
+      });
+    }
+
     const row = {
       file: outPath,
       w: okInfo.w,
@@ -236,6 +396,8 @@ export async function runImage(opts = {}) {
       format: okInfo.format,
       secs: res.secs,
       model: res.model,
+      ...(res.account ? { account: res.account } : {}),
+      ...(switchedNames ? { switched_from: switchedNames } : {}),
       ...(res.recovered ? { recovered: true } : {}),
     };
 

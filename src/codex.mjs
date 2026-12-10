@@ -4,17 +4,27 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { imageOk, isInsideDir } from './image.mjs';
+import {
+  DEFAULT_ACCOUNT,
+  formatLocalEpoch,
+  getAccountCodexHome,
+  getDefaultCodexHome,
+  listAccounts,
+  nextAutoAccountName,
+  readAuthMeta,
+  registerLoggedInAccount,
+  validateAccountName,
+} from './accounts.mjs';
 
 const DEFAULT_CODEX_TIMEOUT_SEC = 900;
+const DEFAULT_LOGIN_TIMEOUT_SEC = 180;
 export const QUOTA_EXIT = 5;
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 const WIN_CMD_META_RE = /["\r\n&|<>^%!]/;
-
-function getCodexHome() {
-  return process.env.CODEX_HOME ? path.resolve(process.env.CODEX_HOME) : path.join(os.homedir(), '.codex');
-}
+const QUOTA_RE = /usage_limit_reached|rate_limit_exceeded|\b429 Too Many Requests\b/i;
+const AUTH_ERR_RE = /\b401 Unauthorized\b|token_expired|invalid_token|refresh_token_reused|invalid_grant|not logged in|please run [`'"]?codex login|authentication failed/i;
 
 function isExecutable(filePath) {
   try {
@@ -56,15 +66,8 @@ function resolveCodexTimeout(explicitSec = null) {
   return DEFAULT_CODEX_TIMEOUT_SEC;
 }
 
-function formatLocalDateTime(epochSec) {
-  const d = new Date(epochSec * 1000);
-  if (Number.isNaN(d.getTime()) || d.getFullYear() > 9999) return null;
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 export function codexQuota(log) {
-  if (!log.includes('usage_limit_reached') && !/\b429 Too Many Requests\b/.test(log)) {
+  if (!QUOTA_RE.test(log)) {
     return null;
   }
   const m = log.match(/resets_at\\*"?\s*:\s*(\d{9,})/);
@@ -72,20 +75,27 @@ export function codexQuota(log) {
     return {
       msg: 'codex usage limit reached (429, no resets_at in log): stop retrying and wait, or opt in to api="openai" with OPENAI_API_KEY',
       resetsAt: null,
+      resetsAtEpoch: null,
     };
   }
   const epoch = Number(m[1]);
-  const formatted = formatLocalDateTime(epoch);
+  const formatted = formatLocalEpoch(epoch);
   if (!formatted) {
     return {
       msg: `codex usage limit reached (429, invalid resets_at ${m[1]}): stop retrying and wait`,
       resetsAt: null,
+      resetsAtEpoch: null,
     };
   }
   return {
     msg: `codex usage limit reached (429): resets at ${formatted} local time; do not retry before ${formatted}`,
     resetsAt: formatted,
+    resetsAtEpoch: epoch,
   };
+}
+
+export function codexAuthError(log) {
+  return AUTH_ERR_RE.test(log);
 }
 
 function walkFiles(dir, out = []) {
@@ -108,7 +118,7 @@ function walkFiles(dir, out = []) {
  * the PNG to the requested target. Restricted strictly to UUID session IDs present in THIS call's log so
  * parallel jobs never cross-contaminate outputs.
  */
-export function newestCodexImage(sinceMs, log, codexHome = getCodexHome()) {
+export function newestCodexImage(sinceMs, log, codexHome = getDefaultCodexHome()) {
   const root = path.join(codexHome, 'generated_images');
   if (!fs.existsSync(root)) return null;
   const seenDirs = new Set();
@@ -163,7 +173,7 @@ function killTree(child, signal) {
   try { child.kill(signal); } catch {}
 }
 
-function spawnWithTimeout(bin, args, { cwd, stdin = null, timeoutMs }) {
+function spawnWithTimeout(bin, args, { cwd, stdin = null, env = null, timeoutMs }) {
   return new Promise((resolve) => {
     const spec = buildSpawnSpec(bin, args);
     if (spec.error) return resolve({ status: 'failed', error: spec.error });
@@ -184,6 +194,7 @@ function spawnWithTimeout(bin, args, { cwd, stdin = null, timeoutMs }) {
     try {
       child = spawn(spec.cmd, spec.argv, {
         cwd,
+        ...(env ? { env } : {}),
         stdio: [stdin != null ? 'pipe' : 'ignore', 'pipe', 'pipe'],
         detached: process.platform !== 'win32',
         ...spec.extra,
@@ -226,11 +237,35 @@ function spawnWithTimeout(bin, args, { cwd, stdin = null, timeoutMs }) {
       if (err && err.code === 'ENOENT') return done({ status: 'not_found' });
       done({ status: 'failed', error: String(err.message || err) });
     });
-    child.once('close', () => {
+    child.once('close', (code) => {
       if (timedOut) return done({ status: 'timed_out' });
       const log = totalLen <= TAIL_CAP ? tail : `${head}\n${tail}`;
-      done({ status: 'done', log });
+      done({ status: 'done', exitCode: code, log });
     });
+  });
+}
+
+function spawnInteractive(bin, args, { cwd, env }) {
+  return new Promise((resolve) => {
+    const spec = buildSpawnSpec(bin, args);
+    if (spec.error) return resolve({ status: 'failed', error: spec.error });
+    let child;
+    try {
+      child = spawn(spec.cmd, spec.argv, {
+        cwd,
+        env,
+        stdio: 'inherit',
+        ...spec.extra,
+      });
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return resolve({ status: 'not_found' });
+      return resolve({ status: 'failed', error: String(err.message || err) });
+    }
+    child.once('error', (err) => {
+      if (err && err.code === 'ENOENT') return resolve({ status: 'not_found' });
+      resolve({ status: 'failed', error: String(err.message || err) });
+    });
+    child.once('close', (code) => resolve({ status: 'done', exitCode: code }));
   });
 }
 
@@ -242,7 +277,15 @@ function statMtimeMs(filePath) {
   }
 }
 
-export async function runCodex({ spec, out, refs = [], cwd, timeoutSec = null }) {
+export async function runCodex({
+  spec,
+  out,
+  refs = [],
+  cwd,
+  timeoutSec = null,
+  codexHome = null,
+  useFileStore = false,
+}) {
   const bin = findCodexBin();
   if (!bin) {
     return {
@@ -253,6 +296,7 @@ export async function runCodex({ spec, out, refs = [], cwd, timeoutSec = null })
     };
   }
 
+  const effectiveCodexHome = codexHome ? path.resolve(codexHome) : getDefaultCodexHome();
   const timeout = resolveCodexTimeout(timeoutSec);
   const absOut = path.resolve(out);
   const execCwd = isInsideDir(absOut, cwd) ? path.resolve(cwd) : path.dirname(absOut);
@@ -279,8 +323,11 @@ export async function runCodex({ spec, out, refs = [], cwd, timeoutSec = null })
 
   let run;
   try {
-    const args = ['exec', '-s', 'workspace-write', '--skip-git-repo-check', '-'];
-    run = await spawnWithTimeout(bin, args, { cwd: execCwd, stdin: msg, timeoutMs: timeout * 1000 });
+    const args = useFileStore
+      ? ['exec', '-c', 'cli_auth_credentials_store=file', '-s', 'workspace-write', '--skip-git-repo-check', '-']
+      : ['exec', '-s', 'workspace-write', '--skip-git-repo-check', '-'];
+    const env = codexHome ? { ...process.env, CODEX_HOME: effectiveCodexHome } : null;
+    run = await spawnWithTimeout(bin, args, { cwd: execCwd, stdin: msg, env, timeoutMs: timeout * 1000 });
   } finally {
     try { fs.unlinkSync(specPath); } catch {}
   }
@@ -313,10 +360,17 @@ export async function runCodex({ spec, out, refs = [], cwd, timeoutSec = null })
     if (fresh) {
       try { fs.unlinkSync(absOut); } catch {}
     }
-    return { error: quota.msg, secs, model: null, quota: true, resetsAt: quota.resetsAt };
+    return {
+      error: quota.msg,
+      secs,
+      model: null,
+      quota: true,
+      resetsAt: quota.resetsAt,
+      resetsAtEpoch: quota.resetsAtEpoch,
+    };
   }
 
-  const rec = newestCodexImage(sinceMs, log);
+  const rec = newestCodexImage(sinceMs, log, effectiveCodexHome);
   if (rec) {
     try { fs.unlinkSync(absOut); } catch {}
     fs.copyFileSync(rec, absOut);
@@ -329,12 +383,138 @@ export async function runCodex({ spec, out, refs = [], cwd, timeoutSec = null })
   if (fresh && !rec) {
     try { fs.unlinkSync(absOut); } catch {}
   }
+  const authError = codexAuthError(log);
   const said = log.slice(-400).trim().slice(-160);
   return {
-    error: `codex finished but saved ${what} at ${relOut} (nothing recoverable in generated_images): ${said}`,
+    error: authError
+      ? `codex auth error (re-login needed): ${said}`
+      : `codex finished but saved ${what} at ${relOut} (nothing recoverable in generated_images): ${said}`,
     secs,
     model: null,
     quota: false,
+    ...(authError ? { authError: true } : {}),
+  };
+}
+
+export async function loginCodex({
+  name = null,
+  deviceAuth = false,
+  interactive = false,
+  activate = false,
+  timeoutSec = DEFAULT_LOGIN_TIMEOUT_SEC,
+} = {}) {
+  const bin = findCodexBin();
+  if (!bin) {
+    return {
+      ok: false,
+      errors: [{
+        msg: 'codex CLI not found (install with: npm i -g @openai/codex)',
+        fix: 'npm install -g @openai/codex',
+      }],
+    };
+  }
+
+  const targetName = (name !== null && name !== undefined && String(name).trim() !== '')
+    ? String(name).trim()
+    : nextAutoAccountName();
+  const nameErr = validateAccountName(targetName);
+  if (nameErr) return { ok: false, errors: [nameErr] };
+
+  const cliHint = `codex-image login ${targetName}${deviceAuth ? ' --device-auth' : ''}`;
+  if (deviceAuth && !interactive) {
+    return {
+      ok: false,
+      account: targetName,
+      errors: [{
+        msg: 'device-code login requires an interactive terminal so you can view the login URL and one-time code',
+        fix: `run \`${cliHint}\` in your terminal`,
+      }],
+    };
+  }
+
+  const codexHome = getAccountCodexHome(targetName);
+  const existed = fs.existsSync(codexHome);
+  const cleanupGhostDir = () => {
+    if (!existed && targetName !== DEFAULT_ACCOUNT && !fs.existsSync(path.join(codexHome, 'auth.json'))) {
+      try { fs.rmSync(codexHome, { recursive: true, force: true }); } catch {}
+    }
+  };
+  fs.mkdirSync(codexHome, { recursive: true, mode: 0o700 });
+
+  const args = ['login', '-c', 'cli_auth_credentials_store=file', ...(deviceAuth ? ['--device-auth'] : [])];
+  const env = { ...process.env, CODEX_HOME: codexHome };
+
+  let run;
+  if (interactive) {
+    run = await spawnInteractive(bin, args, { cwd: os.homedir(), env });
+  } else {
+    const clamped = Number.isInteger(timeoutSec) && timeoutSec >= 5 && timeoutSec <= 600
+      ? timeoutSec
+      : DEFAULT_LOGIN_TIMEOUT_SEC;
+    run = await spawnWithTimeout(bin, args, { cwd: os.homedir(), stdin: null, env, timeoutMs: clamped * 1000 });
+  }
+
+  if (run.status === 'not_found') {
+    cleanupGhostDir();
+    return { ok: false, errors: [{ msg: 'codex CLI not found', fix: 'npm install -g @openai/codex' }] };
+  }
+  if (run.status === 'timed_out') {
+    cleanupGhostDir();
+    return {
+      ok: false,
+      account: targetName,
+      errors: [{
+        msg: `codex login timed out waiting for browser/device authentication for account "${targetName}"`,
+        fix: `run \`${cliHint}\` in your terminal to complete login interactively`,
+      }],
+    };
+  }
+  if (run.status === 'failed') {
+    cleanupGhostDir();
+    return { ok: false, account: targetName, errors: [{ msg: `failed to start codex login: ${run.error}` }] };
+  }
+  if (run.exitCode !== 0) {
+    cleanupGhostDir();
+    const tail = (run.log || '').trim().slice(-240);
+    return {
+      ok: false,
+      account: targetName,
+      errors: [{
+        msg: `codex login exited with code ${run.exitCode}${tail ? `: ${tail}` : ''}`,
+        fix: `run \`${cliHint}\` in your terminal`,
+      }],
+    };
+  }
+
+  const meta = readAuthMeta(codexHome);
+  if (!meta.logged_in) {
+    cleanupGhostDir();
+    return {
+      ok: false,
+      account: targetName,
+      errors: [{
+        msg: `codex login exited 0 but no credentials were saved to ${path.join(codexHome, 'auth.json')}`,
+        fix: `run \`${cliHint}\` in your terminal and complete sign-in`,
+      }],
+    };
+  }
+
+  const reg = registerLoggedInAccount(targetName, { activate });
+  if (!reg.ok) return reg;
+  const pool = listAccounts();
+  return {
+    ok: true,
+    account: targetName,
+    is_default: targetName === DEFAULT_ACCOUNT,
+    codex_home: codexHome,
+    logged_in: meta.logged_in,
+    auth_mode: meta.auth_mode,
+    email: meta.email,
+    plan: meta.plan,
+    active: reg.active,
+    ready_count: pool.ready_count,
+    total_count: pool.total_count,
+    accounts: pool.accounts,
   };
 }
 
@@ -348,17 +528,21 @@ export function doctor({ hasOpenAiKey = false, defaultOut = null } = {}) {
       if (res.status === 0) version = (res.stdout || res.stderr || '').trim().split('\n')[0] || null;
     }
   }
-  const codexHome = getCodexHome();
+  const codexHome = getDefaultCodexHome();
   const authPath = path.join(codexHome, 'auth.json');
   const genDir = path.join(codexHome, 'generated_images');
   const hasAuth = fs.existsSync(authPath);
   const hasGenDir = fs.existsSync(genDir);
+  const pool = listAccounts();
 
   const issues = [];
   if (!bin) {
-    issues.push({ msg: 'codex CLI not found on PATH', fix: 'npm install -g @openai/codex && codex login' });
-  } else if (!hasAuth) {
-    issues.push({ msg: `no auth.json found in ${codexHome} (may still be signed in via OS keychain)`, fix: 'run `codex login` if generation fails with auth error' });
+    issues.push({ msg: 'codex CLI not found on PATH', fix: 'npm install -g @openai/codex && codex-image login' });
+  } else if (!hasAuth && pool.logged_in_count === 0) {
+    issues.push({
+      msg: `no auth.json found in ${codexHome} (may still be signed in via OS keychain)`,
+      fix: 'run `codex-image login` (or `codex login`) if generation fails with auth error',
+    });
   }
 
   return {
@@ -372,12 +556,28 @@ export function doctor({ hasOpenAiKey = false, defaultOut = null } = {}) {
       auth_file_present: hasAuth,
       generated_images_dir_present: hasGenDir,
     },
+    accounts: {
+      active: pool.active,
+      total_count: pool.total_count,
+      logged_in_count: pool.logged_in_count,
+      ready_count: pool.ready_count,
+      list: pool.accounts.map((a) => ({
+        name: a.name,
+        active: a.active,
+        logged_in: a.logged_in,
+        ready: a.ready,
+        email: a.email,
+        plan: a.plan,
+        in_cooldown: a.in_cooldown,
+        cooldown_until_local: a.cooldown_until_local,
+      })),
+    },
     openai_api_opt_in: {
       configured: hasOpenAiKey,
       note: 'Opt-in only via api="openai" / --api openai. Default path always uses ChatGPT subscription via Codex CLI.',
     },
     ...(defaultOut ? { default_output: defaultOut } : {}),
-    warnings: bin && !hasAuth ? issues : [],
+    warnings: bin && issues.length > 0 ? issues : [],
     errors: bin ? [] : issues,
   };
 }

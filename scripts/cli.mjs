@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import path from 'node:path';
 import { listPresets } from '../src/prompt.mjs';
-import { doctor } from '../src/codex.mjs';
+import { doctor, loginCodex } from '../src/codex.mjs';
+import { clearAccountCooldown, listAccounts, removeAccount, setActiveAccount } from '../src/accounts.mjs';
 import { getConfigStatus, resolveDefaultOutDir, setOutDir } from '../src/config.mjs';
 import { expandHome, hasControlPathChars } from '../src/image.mjs';
 import { resolveOpenAiKey } from '../src/openai.mjs';
@@ -12,6 +13,8 @@ const HELP = `codex-image — generate or edit images via Codex CLI built-in ima
 Usage:
   codex-image --list
   codex-image doctor [--text]
+  codex-image login [name] [--device-auth] [--use] [--text]
+  codex-image accounts [list | use <name> | remove <name> | clear-cooldown [name]] [--text]
   codex-image config [--out <dir> | --reset] [--text]
   codex-image <preset> "<request>" [options]
 
@@ -23,6 +26,9 @@ Options:
   --n <1..6>           Number of variants (default: 1)
   --name <stem>        Output filename stem (plain name, no path separators)
   --out <dir>          Output directory (default: configured out_dir, CODEX_IMAGE_OUT_DIR, or ./images)
+  --account <name>     Use a specific Codex account (default: active account with automatic quota failover)
+  --device-auth        Use Codex device-code login instead of browser OAuth (used with 'login')
+  --use                Set logged-in account as active immediately (used with 'login')
   --reset              Reset saved default output directory (used with 'config')
   --cwd <dir>          Working directory (default: current directory)
   --dry, --dry-run     Print compiled spec without calling Codex or OpenAI API
@@ -42,6 +48,8 @@ function parseArgs(argv) {
     help: false,
     dry: false,
     reset: false,
+    deviceAuth: false,
+    use: false,
     text: false,
     looks: [],
     refs: [],
@@ -73,6 +81,14 @@ function parseArgs(argv) {
     }
     if (token === '--reset') {
       opts.reset = true;
+      continue;
+    }
+    if (token === '--device-auth') {
+      opts.deviceAuth = true;
+      continue;
+    }
+    if (token === '--use') {
+      opts.use = true;
       continue;
     }
     if (token === '--text') {
@@ -110,6 +126,7 @@ function parseArgs(argv) {
         break;
       case '--name': opts.name = val; break;
       case '--out': opts.out = val; break;
+      case '--account': opts.account = val; break;
       case '--cwd': opts.cwd = val; break;
       case '--api': opts.api = val; break;
       case '--model': opts.model = val; break;
@@ -122,6 +139,15 @@ function parseArgs(argv) {
   return { opts };
 }
 
+function printAccountLines(list) {
+  for (const a of list || []) {
+    const mark = a.active ? '*' : ' ';
+    const status = !a.logged_in ? 'not logged in' : (a.in_cooldown ? `cooldown until ${a.cooldown_until_local || 'later'}` : 'ready');
+    const id = [a.email, a.plan].filter(Boolean).join(' · ');
+    console.log(`  ${mark} ${a.name} [${status}]${id ? ` — ${id}` : ''}`);
+  }
+}
+
 function emit(result, asText) {
   if (asText) {
     if (result.presets && result.summary) {
@@ -130,12 +156,25 @@ function emit(result, asText) {
       console.log(result.prompt);
     } else if (result.codex) {
       console.log(`codex: ${result.codex.installed ? `${result.codex.version || 'installed'} (${result.codex.bin})` : 'NOT FOUND'}`);
+      if (result.accounts) {
+        console.log(`accounts: ${result.accounts.ready_count}/${result.accounts.total_count} ready (active: ${result.accounts.active})`);
+        printAccountLines(result.accounts.list);
+      }
       console.log(`openai opt-in key: ${result.openai_api_opt_in.configured ? 'configured' : 'not set'}`);
       if (result.default_output) {
         console.log(`default output dir: ${result.default_output.dir} (${result.default_output.source})`);
       }
       for (const w of result.warnings || []) console.error(`WARN: ${w.msg}${w.fix ? ` — ${w.fix}` : ''}`);
       for (const e of result.errors || []) console.error(`ERROR: ${e.msg}${e.fix ? ` — ${e.fix}` : ''}`);
+    } else if (Object.hasOwn(result, 'account') && Object.hasOwn(result, 'codex_home')) {
+      const id = [result.email, result.plan].filter(Boolean).join(' · ');
+      console.log(`logged in account "${result.account}"${id ? ` (${id})` : ''} — active: ${result.active} (${result.ready_count}/${result.total_count} ready)`);
+      console.log(`codex home: ${result.codex_home}`);
+    } else if (Array.isArray(result.accounts) && Object.hasOwn(result, 'active')) {
+      console.log(`Codex accounts (${result.ready_count}/${result.total_count} ready, active: ${result.active}):`);
+      printAccountLines(result.accounts);
+      if (result.switched_to) console.log(`active account set to: ${result.switched_to}`);
+      if (result.removed) console.log(`removed account: ${result.removed}`);
     } else if (Object.hasOwn(result, 'effective_out_dir')) {
       console.log(`default output dir: ${result.effective_out_dir} (${result.source})`);
       if (result.out_dir && result.effective_out_dir !== result.out_dir) {
@@ -144,7 +183,12 @@ function emit(result, asText) {
       console.log(`config file: ${result.config_path}`);
     } else {
       for (const img of result.images || []) {
-        console.log(`${img.file} (${img.w}x${img.h}, ${img.secs}s, ${img.model}${img.recovered ? ', recovered' : ''})`);
+        const extra = [
+          img.account ? `account: ${img.account}` : null,
+          img.switched_from ? `switched from ${img.switched_from.join(',')}` : null,
+          img.recovered ? 'recovered' : null,
+        ].filter(Boolean).join(', ');
+        console.log(`${img.file} (${img.w}x${img.h}, ${img.secs}s, ${img.model}${extra ? `, ${extra}` : ''})`);
       }
       for (const w of result.warnings || []) console.error(`WARN: ${w.msg}`);
       for (const e of result.errors || []) console.error(`ERROR: ${e.msg}${e.fix ? ` — ${e.fix}` : ''}`);
@@ -174,6 +218,40 @@ async function main() {
   const effectiveCwd = opts.cwd ? path.resolve(expandHome(opts.cwd)) : process.cwd();
   if (opts.pos[0] === 'doctor') {
     emit(doctor({ hasOpenAiKey: Boolean(resolveOpenAiKey()), defaultOut: resolveDefaultOutDir(effectiveCwd) }), opts.text);
+    return;
+  }
+  if (opts.pos[0] === 'login') {
+    if (opts.pos.length > 2) {
+      emit({ ok: false, errors: [{ msg: `unexpected positional argument(s): ${opts.pos.slice(2).join(' ')}`, fix: 'usage: codex-image login [name] [--device-auth] [--use]' }] }, opts.text);
+      return;
+    }
+    const targetName = opts.account ?? opts.pos[1] ?? null;
+    const res = await loginCodex({
+      name: targetName,
+      deviceAuth: opts.deviceAuth,
+      interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+      activate: opts.use,
+    });
+    emit(res, opts.text);
+    return;
+  }
+  if (opts.pos[0] === 'accounts') {
+    const sub = opts.pos[1] || 'list';
+    const target = opts.pos[2] ?? opts.account ?? null;
+    if (sub === 'list') {
+      emit(listAccounts(), opts.text);
+    } else if (sub === 'use') {
+      emit(setActiveAccount(target), opts.text);
+    } else if (sub === 'remove' || sub === 'rm' || sub === 'logout') {
+      emit(removeAccount(target), opts.text);
+    } else if (sub === 'clear-cooldown' || sub === 'clear_cooldown') {
+      emit(clearAccountCooldown(target), opts.text);
+    } else {
+      emit({
+        ok: false,
+        errors: [{ msg: `unknown accounts action ${JSON.stringify(sub)}`, fix: 'use: list, use <name>, remove <name>, or clear-cooldown [name]' }],
+      }, opts.text);
+    }
     return;
   }
   if (opts.pos[0] === 'config') {
@@ -217,6 +295,7 @@ async function main() {
     out: opts.out,
     cwd: opts.cwd,
     dry_run: opts.dry,
+    account: opts.account,
     api: opts.api,
     model: opts.model,
     quality: opts.quality,

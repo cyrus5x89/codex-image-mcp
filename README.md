@@ -20,7 +20,7 @@
 Standalone, zero-dependency **MCP server** (stdio JSON-RPC 2.0), **CLI**, and **Agent Skill** for generating and editing raster images via the official **OpenAI Codex CLI** built-in `image_gen` tool using your **ChatGPT subscription** (`codex login`, no API key required), with an optional explicit opt-in **`OPENAI_API_KEY`** fallback (`gpt-image-2`, `gpt-image-1.5`, etc.).
 
 - **Zero npm dependencies**: runs directly on **Node.js 22+** built-ins (`fetch`, `FormData`, `node:fs`, `node:child_process`, `node:test`).
-- **ChatGPT plan first**: defaults to `codex exec` + built-in `image_gen` (`$0` API billing). Never silently falls back to paid API calls.
+- **ChatGPT plan first + multi-account auto-failover**: defaults to `codex exec` + built-in `image_gen` (`$0` API billing). Sign in multiple ChatGPT accounts (`codex-image login acc2`) and automatically switch to the next available account when one hits `429` / `usage_limit_reached`. Never silently falls back to paid API calls.
 - **20 structured presets + 4 orthogonal look groups**: compiles lean requests into a canonical 14-field prompt spec without contradictory modifiers.
 - **Hardened for agent loops**: atomic output reservation (`O_CREAT | O_EXCL`), 0-byte/stub PNG guard (`>= 10 KB` + header check), `429` / `resets_at` quota exit (`5`), session-scoped recovery from `~/.codex/generated_images/<session_id>/`, and aspect-ratio drift QA (`> 8%`).
 
@@ -226,7 +226,9 @@ Registered client config paths:
 | `codex_image_generate` | Generate 1–6 images from any `generate` preset + `looks` + optional `words`, `set`, `refs`, `dry_run`, or opt-in `api: "openai"`. |
 | `codex_image_edit` | Edit or composite local images (`refs` required; `Image 1` = edit target preloaded via `view_image`). |
 | `codex_image_config` | View, set, or reset the persistent default output folder (`~/.config/codex-image-mcp/config.json`, supports `~`). |
-| `codex_image_doctor` | Verify `codex` CLI binary, version, `~/.codex` state, effective output folder, and whether opt-in `OPENAI_API_KEY` is configured (boolean only). |
+| `codex_image_login` | Sign in an additional ChatGPT Codex account into an isolated profile (`~/.config/codex-image-mcp/accounts/<name>/`) for automatic quota failover. |
+| `codex_image_accounts` | List all configured Codex accounts (ready / cooldown / email / plan), switch active account, remove a saved account, or clear cooldown. |
+| `codex_image_doctor` | Verify `codex` CLI binary, version, multi-account pool status, effective output folder, and whether opt-in `OPENAI_API_KEY` is configured (boolean only). |
 | `codex-image://guide` | MCP markdown resource (`docs/GUIDE.md`) covering Look Bible rules, ingredient-first realism, and visual QA. |
 
 ---
@@ -246,6 +248,39 @@ Registered client config paths:
 | `format` | `ads` (4:5), `story` (9:16), `thumb` (16:9), `square` (1:1), `hero` (16:9) |
 | `light` | `studio`, `golden`, `window`, `flash`, `night` |
 | `finish` | `film` (Portra 400), `clean`, `phone` (UGC), `clay` (3D matte) |
+
+---
+
+## Multi-Account Login & Auto-Switch
+
+Keep multiple ChatGPT accounts signed in — each named account lives in its own isolated `CODEX_HOME` folder (`~/.config/codex-image-mcp/accounts/<name>/`, using `cli_auth_credentials_store=file`) alongside your built-in `default` (`~/.codex`) login.
+
+When generating or editing images, if the active account hits `429` / `usage_limit_reached` (or an expired-token auth error), `codex-image-mcp` automatically records its `resets_at` cooldown in `~/.config/codex-image-mcp/accounts.json` and switches to the next ready account in the same call.
+
+**Slash commands (Antigravity `agy` / Claude Code / Codex):**
+- `/codex-image-login [name]` — sign in a new or existing ChatGPT Codex account into an isolated profile.
+- `/codex-image-accounts [list|use <name>|remove <name>|clear-cooldown]` — inspect or manage saved accounts.
+
+Run `node setup.mjs` to register both the MCP server and the bundled slash-command skills (`codex-image`, `codex-image-login`, `codex-image-accounts`).
+
+```bash
+# Add a second ChatGPT account (opens browser OAuth; omit name to auto-assign account-2, account-3...)
+codex-image login acc2 --text
+
+# Headless / SSH login via device code
+codex-image login acc3 --device-auth --text
+
+# Check account pool status (ready vs cooldown)
+codex-image accounts --text
+
+# Manually switch active account, clear cooldown, or remove a saved account
+codex-image accounts use acc2 --text
+codex-image accounts clear-cooldown acc2 --text
+codex-image accounts remove acc3 --text
+
+# Pin a specific account for one run
+codex-image product-mockup "minimal ceramic mug" --account acc2 --text
+```
 
 ---
 
@@ -280,6 +315,7 @@ node scripts/cli.mjs product-mockup "minimal ceramic mug on warm travertine ston
 |---|---|
 | `CODEX_IMAGE_OUT_DIR` | Override default output folder (higher priority than `config.json`, lower than per-call `out` / `--out`). |
 | `CODEX_IMAGE_CONFIG_PATH` | Override config file path (default `~/.config/codex-image-mcp/config.json`). |
+| `CODEX_IMAGE_ACCOUNTS_DIR` | Override isolated multi-account `CODEX_HOME` root (default `~/.config/codex-image-mcp/accounts`). |
 | `CODEX_HOME` | Override Codex home directory (default `~/.codex`, used for session recovery in `generated_images/`). |
 | `CODEX_IMAGE_CODEX_BIN` | Override path to `codex` executable. |
 | `CODEX_IMAGE_CODEX_TIMEOUT` | Shorter Codex timeout override in seconds (`1..899`, default `900`). |

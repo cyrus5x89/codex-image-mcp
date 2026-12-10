@@ -31,6 +31,7 @@ function resolveNodePath() {
 
 const nodePath = resolveNodePath();
 const mcpPath = path.resolve(repo, 'scripts/mcp.mjs');
+const skillsSrcDir = path.resolve(repo, 'skills');
 
 function asObject(value, label) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -196,6 +197,7 @@ function run() {
     {
       file: '.gemini/config/mcp_config.json',
       dir: '.gemini',
+      skillsDir: '.gemini/config/skills',
       keys: ['mcpServers', SERVER_NAME],
       value: { command: nodePath, args: [mcpPath], disabled: false },
     },
@@ -208,9 +210,11 @@ function run() {
     {
       file: '.codex/config.toml',
       dir: '.codex',
+      skillsDir: '.codex/skills',
     },
     {
       file: '.claude.json',
+      skillsDir: '.claude/skills',
       keys: ['mcpServers', SERVER_NAME],
       value: { type: 'stdio', command: nodePath, args: [mcpPath] },
     },
@@ -218,6 +222,7 @@ function run() {
 
   // Parse and validate every selected client config before modifying any file.
   const plans = [];
+  const selectedSkillDirs = [];
   for (const client of clients) {
     const file = path.join(home, client.file);
     if (!flags.has('--all') && !existsOrSymlink(file) && !(client.dir && fs.existsSync(path.join(home, client.dir)))) {
@@ -228,6 +233,7 @@ function run() {
     const before = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null;
     const after = client.keys ? jsonConfig(before, client.keys, client.value) : tomlConfig(before);
     plans.push({ target, before, after });
+    if (client.skillsDir) selectedSkillDirs.push(path.join(home, client.skillsDir));
   }
 
   for (const plan of plans) {
@@ -236,6 +242,42 @@ function run() {
     else {
       atomicWrite(plan);
       console.log(`Updated: ${plan.target}`);
+    }
+  }
+
+  // Symlink bundled skills (codex-image, codex-image-login, codex-image-accounts) into detected client skill dirs
+  if (fs.existsSync(skillsSrcDir)) {
+    const skillNames = fs.readdirSync(skillsSrcDir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && fs.existsSync(path.join(skillsSrcDir, e.name, 'SKILL.md')))
+      .map((e) => e.name)
+      .sort();
+    for (const destRoot of selectedSkillDirs) {
+      for (const skillName of skillNames) {
+        const src = path.join(skillsSrcDir, skillName);
+        const dest = path.join(destRoot, skillName);
+        let st = null;
+        try { st = fs.lstatSync(dest); } catch {}
+        if (st && st.isSymbolicLink()) {
+          let current = null;
+          try { current = fs.realpathSync(dest); } catch {}
+          if (current === src) continue;
+          if (dryRun) {
+            console.log(`Would update skill link: ${dest} -> ${src}`);
+          } else {
+            fs.unlinkSync(dest);
+            fs.symlinkSync(src, dest, process.platform === 'win32' ? 'junction' : 'dir');
+            console.log(`Updated skill link: ${dest}`);
+          }
+        } else if (st) {
+          console.log(`Skip existing non-symlink skill dir: ${dest}`);
+        } else if (dryRun) {
+          console.log(`Would link skill: ${dest} -> ${src}`);
+        } else {
+          fs.mkdirSync(destRoot, { recursive: true });
+          fs.symlinkSync(src, dest, process.platform === 'win32' ? 'junction' : 'dir');
+          console.log(`Linked skill: ${dest}`);
+        }
+      }
     }
   }
 

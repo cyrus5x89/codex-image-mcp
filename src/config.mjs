@@ -4,7 +4,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { expandHome, hasControlPathChars } from './image.mjs';
 
-function getConfigPath() {
+export function getConfigPath() {
   const explicit = (process.env.CODEX_IMAGE_CONFIG_PATH || '').trim();
   if (explicit && !hasControlPathChars(explicit)) {
     return path.resolve(expandHome(explicit));
@@ -16,7 +16,11 @@ function getConfigPath() {
   return path.join(base, 'codex-image-mcp', 'config.json');
 }
 
-function resolveWriteTarget(file) {
+export function getConfigDir() {
+  return path.dirname(getConfigPath());
+}
+
+export function resolveWriteTarget(file) {
   try {
     const st = fs.lstatSync(file);
     if (st.isSymbolicLink()) {
