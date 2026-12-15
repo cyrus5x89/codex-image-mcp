@@ -17,6 +17,7 @@ Use the bundled `codex-image` MCP tools (`codex_image_list`, `codex_image_genera
 
 1. **Optional default output folder**: if the user wants generated images saved to a specific easy-to-find folder (e.g. `~/Pictures/codex-image` or `~/Desktop/images`), call `codex_image_config({ out_dir: "<path>" })` once (persists in `~/.config/codex-image-mcp/config.json`).
 2. **Discover presets & looks once**: call `codex_image_list` (20 presets: 12 generate, 8 edit; 4 look groups: `lens`, `format`, `light`, `finish` — max 1 per group).
+   - **Live-Action-Only Optics**: Never pass `lens` looks (`24mm`-`macro`), photo `finish` looks (`film`/`phone`), or camera specs (`mm`, `f/stop`, `5600K`, shutter, ISO, `eyes directly to lens`) on 2D/3D stylized presets (`stylized-concept`, `illustration-story`, `storyboard`, `logo-brand`, `scientific-educational`) or animated/comic prompts. Direct 2D/3D framing with shot scale, angle, perspective, and craft medium only.
 3. **Keep requests lean**: do not repeat fields already covered by `preset`, `looks`, `words`, `refs`, or `set`. Describe only subject, action, concrete setting, and material cues.
 4. **Preview first if complex**: pass `dry_run: true` to inspect the compiled 14-field spec with 0 model calls.
 5. **Generate vs Edit**:

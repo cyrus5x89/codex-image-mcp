@@ -127,11 +127,11 @@
       "label": "Concept Art / Stylized 3D",
       "kind": "generate",
       "aspect": "16:9",
-      "looks": ["lens", "format", "light", "finish"],
+      "looks": ["format", "light", "finish"],
       "lines": {
         "Style/medium": "stylized concept render"
       },
-      "tip": "Name the exact craft medium and surface shaders (clay, oil paint, matte 3D, architectural render)."
+      "tip": "Name the exact craft medium and surface shaders (clay, ink, oil paint, matte 3D); avoid live-action camera/lens specs (mm, f-stop, Kelvin WB, film stock)."
     },
     "historical-scene": {
       "label": "Period / Historical Scene",

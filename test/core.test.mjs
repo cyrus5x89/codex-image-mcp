@@ -146,6 +146,101 @@ test('buildPrompt compiles canonical spec, enforces look groups, edit refs, and 
   const story = buildPrompt({ preset: 'storyboard', request: 'four panels of morning commute' });
   assert.deepEqual(story.errors, []);
   assert.doesNotMatch(story.spec, /no text in the image/);
+
+  // Stylized 2D/3D presets block live-action lens/film looks and optical camera specs
+  const stylizedLens = buildPrompt({
+    preset: 'stylized-concept',
+    request: 'three-panel stylized 3D clay character sheet',
+    looks: ['50mm'],
+  });
+  assert.equal(stylizedLens.errors.length, 1);
+  assert.match(stylizedLens.errors[0].msg, /look 50mm \(lens\) does not apply to stylized-concept/);
+
+  const stylizedFilm = buildPrompt({
+    preset: 'stylized-concept',
+    request: 'inked comic alley at night',
+    looks: ['film'],
+  });
+  assert.equal(stylizedFilm.errors.length, 1);
+  assert.match(stylizedFilm.errors[0].msg, /live-action photography only/);
+
+  const stylizedOptics = buildPrompt({
+    preset: 'stylized-concept',
+    request: 'three-panel 3D clay character sheet under 5600K studio light, eyes directly to lens, 50mm',
+    sets: { 'Composition/framing': 'eye-level medium shot, f/2.8' },
+  });
+  assert.equal(stylizedOptics.errors.length, 1);
+  assert.match(stylizedOptics.errors[0].msg, /live-action camera optics/);
+  assert.match(stylizedOptics.errors[0].msg, /5600K/);
+  assert.match(stylizedOptics.errors[0].msg, /eyes directly to lens/);
+  assert.match(stylizedOptics.errors[0].msg, /50mm/);
+  assert.match(stylizedOptics.errors[0].msg, /f\/2\.8/);
+
+  const stylizedClean = buildPrompt({
+    preset: 'stylized-concept',
+    request: 'three-panel 2D inked comic character sheet on plain neutral light-grey backdrop, soft flat diffused light, eyes facing straight ahead',
+    looks: ['hero', 'studio', 'clay'],
+    sets: { Avoid: 'glossy plastic skin, 35mm film grain, 5600K studio strobe, DSLR lens blur' },
+  });
+  assert.deepEqual(stylizedClean.errors, []);
+
+  // Review regressions: live-action presets + finish looks + real-world materials stay live-action
+  const clayMug = buildPrompt({
+    preset: 'product-mockup',
+    request: 'handmade terracotta clay mug on an oak bench',
+    looks: ['50mm', 'clean'],
+  });
+  assert.deepEqual(clayMug.errors, []);
+
+  const animatedChat = buildPrompt({
+    preset: 'photorealistic-natural',
+    request: 'two friends having an animated conversation at a corner cafe',
+    looks: ['85mm', 'film'],
+  });
+  assert.deepEqual(animatedChat.errors, []);
+
+  const meshShoe = buildPrompt({
+    preset: 'ads-marketing',
+    request: 'ergonomic 3D knitted mesh running shoe on wet concrete',
+    looks: ['35mm', 'phone'],
+  });
+  assert.deepEqual(meshShoe.errors, []);
+
+  const relightVase = buildPrompt({
+    preset: 'lighting-weather',
+    request: 'Relight this terracotta clay vase with warm 3200K lamp light, 50mm lens',
+    refs: ['/tmp/vase.png'],
+  });
+  assert.deepEqual(relightVase.errors, []);
+
+  // Engineering dimensions in mm pass on scientific-educational, while camera optics fail
+  const sciPipe = buildPrompt({
+    preset: 'scientific-educational',
+    request: 'cutaway diagram of a 25mm copper pipe and 100mm brass valve',
+  });
+  assert.deepEqual(sciPipe.errors, []);
+
+  const sciCamera = buildPrompt({
+    preset: 'scientific-educational',
+    request: 'cutaway diagram of a heart, 50mm prime lens, 5600K',
+  });
+  assert.equal(sciCamera.errors.length, 1);
+
+  // Comma-list negation passes; unscanned fields (Color palette, Constraints) are caught
+  const negatedList = buildPrompt({
+    preset: 'stylized-concept',
+    request: '2D inked comic alley at night, no photography, 35mm film grain, or 5600K lighting',
+  });
+  assert.deepEqual(negatedList.errors, []);
+
+  const hiddenFieldLeak = buildPrompt({
+    preset: 'stylized-concept',
+    request: '2D inked comic alley at night',
+    sets: { 'Color palette': 'neutral 5600K daylight balance', Constraints: 'eyes directly to lens' },
+  });
+  assert.equal(hiddenFieldLeak.errors.length, 1);
+  assert.match(hiddenFieldLeak.errors[0].msg, /5600K/);
+  assert.match(hiddenFieldLeak.errors[0].msg, /eyes directly to lens/);
 });
 
 test('image header parser handles PNG, JPEG, WebP, stub rejection, and aspect drift', (t) => {
