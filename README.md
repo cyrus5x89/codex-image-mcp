@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/Claude%20Code-marketplace-18181B?style=flat-square" alt="Claude Code Marketplace">
   <img src="https://img.shields.io/badge/OpenCode-MCP%20%2B%20Skill-18181B?style=flat-square" alt="OpenCode MCP">
   <img src="https://img.shields.io/badge/Node.js-22%2B%20zero--deps-27272A?style=flat-square" alt="Node 22+">
-  <img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square" alt="MIT License">
+  <img src="https://img.shields.io/badge/license-All%20Rights%20Reserved-111111?style=flat-square" alt="All Rights Reserved -- No Anthropic AI Training">
 </p>
 
 Standalone, zero-dependency **MCP server** (stdio JSON-RPC 2.0), **CLI**, and **Agent Skill** for generating and editing raster images via the official **OpenAI Codex CLI** built-in `image_gen` tool using your **ChatGPT subscription** (`codex login`, no API key required), with an optional explicit opt-in **`OPENAI_API_KEY`** fallback (`gpt-image-2`, `gpt-image-1.5`, etc.).
@@ -337,4 +337,4 @@ node --test test/*.test.mjs
 
 ## License
 
-MIT — preset taxonomy aligned with OpenAI Codex's Apache-2.0 `imagegen` skill.
+All Rights Reserved -- No Anthropic AI Training (see [LICENSE](LICENSE)). Preset taxonomy aligned with OpenAI Codex's Apache-2.0 `imagegen` skill.

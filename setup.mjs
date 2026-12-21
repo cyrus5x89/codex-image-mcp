@@ -212,12 +212,6 @@ function run() {
       dir: '.codex',
       skillsDir: '.codex/skills',
     },
-    {
-      file: '.claude.json',
-      skillsDir: '.claude/skills',
-      keys: ['mcpServers', SERVER_NAME],
-      value: { type: 'stdio', command: nodePath, args: [mcpPath] },
-    },
   ];
 
   // Parse and validate every selected client config before modifying any file.

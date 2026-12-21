@@ -12,7 +12,6 @@ const names = [
   '.gemini/config/mcp_config.json',
   '.config/opencode/opencode.json',
   '.codex/config.toml',
-  '.claude.json',
 ];
 
 function fixture(t) {
@@ -46,17 +45,16 @@ function success(result) {
 function checkConfigs(f, nodePath = process.execPath) {
   const anti = JSON.parse(f.read(names[0]));
   const open = JSON.parse(f.read(names[1]));
-  const claude = JSON.parse(f.read(names[3]));
   assert.deepEqual(anti.mcpServers['codex-image'], { command: nodePath, args: [mcp], disabled: false });
   assert.deepEqual(open.mcp.servers['codex-image'], { type: 'local', command: [nodePath, mcp] });
-  assert.deepEqual(claude.mcpServers['codex-image'], { type: 'stdio', command: nodePath, args: [mcp] });
   const toml = f.read(names[2]);
   assert(toml.includes(`command = ${JSON.stringify(nodePath.replaceAll('\\', '/'))}`));
   assert(toml.includes(`args = [${JSON.stringify(mcp.replaceAll('\\', '/'))}]`));
   assert.equal((toml.match(/^\[mcp_servers\.codex-image\]$/gm) || []).length, 1);
+  assert(!fs.existsSync(path.join(f.home, '.claude.json')));
 }
 
-test('setup creates all four configs; dry-run writes nothing; reruns are idempotent', (t) => {
+test('setup creates all three configs; dry-run writes nothing; reruns are idempotent', (t) => {
   const f = fixture(t);
   const preview = success(f.run('--all', '--dry-run'));
   for (const name of names) assert(preview.includes(path.join(f.home, name)));
@@ -72,10 +70,8 @@ test('setup preserves unrelated JSON and exact other TOML tables including multi
   const f = fixture(t);
   const anti = { other: true, mcpServers: { keep: { command: 'keep' }, 'codex-image': { command: 'old' } } };
   const open = { mcp: { enabled: true, servers: { keep: { type: 'local', command: ['keep'] }, 'codex-image': {} } } };
-  const claude = { mcpServers: { keep: { command: 'keep' }, 'codex-image': {} } };
   f.put(names[0], JSON.stringify(anti));
   f.put(names[1], JSON.stringify(open));
-  f.put(names[3], JSON.stringify(claude));
 
   const prefix = '# keep comment\r\nnote = """\r\n[mcp_servers.codex-image]\r\nnot a table\r\n"""\r\n[mcp_servers.keep]\r\ncommand = "keep"\r\n\r\n';
   const suffix = '[mcp_servers.after]\r\ncommand = "after"\r\n';
@@ -139,16 +135,18 @@ test('setup handles multiline TOML arrays and dangling config symlinks', (t) => 
   ].join('\n');
   f.put(names[2], tomlWithArray);
 
-  // Dangling symlink for Claude config
-  const realTarget = path.join(f.home, 'dotfiles', 'claude.json');
+  // Dangling symlink for Antigravity config
+  const realTarget = path.join(f.home, 'dotfiles', 'mcp_config.json');
   fs.mkdirSync(path.dirname(realTarget), { recursive: true });
-  fs.symlinkSync(realTarget, path.join(f.home, '.claude.json'));
+  const agyConfig = path.join(f.home, '.gemini/config/mcp_config.json');
+  fs.mkdirSync(path.dirname(agyConfig), { recursive: true });
+  fs.symlinkSync(realTarget, agyConfig);
 
   success(f.run());
   const updatedToml = f.read(names[2]);
   assert(!updatedToml.includes('[not_a_table]'));
   assert(updatedToml.includes('[mcp_servers.after]'));
-  assert(fs.lstatSync(path.join(f.home, '.claude.json')).isSymbolicLink());
+  assert(fs.lstatSync(agyConfig).isSymbolicLink());
   assert(fs.existsSync(realTarget));
-  assert.equal(JSON.parse(fs.readFileSync(realTarget, 'utf8')).mcpServers['codex-image'].type, 'stdio');
+  assert.equal(JSON.parse(fs.readFileSync(realTarget, 'utf8')).mcpServers['codex-image'].disabled, false);
 });
