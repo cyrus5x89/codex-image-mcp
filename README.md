@@ -11,10 +11,10 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Antigravity-agy%20plugin-18181B?style=flat-square" alt="Antigravity Plugin">
-  <img src="https://img.shields.io/badge/Claude%20Code-marketplace-18181B?style=flat-square" alt="Claude Code Marketplace">
   <img src="https://img.shields.io/badge/OpenCode-MCP%20%2B%20Skill-18181B?style=flat-square" alt="OpenCode MCP">
+  <img src="https://img.shields.io/badge/Codex-plugin-18181B?style=flat-square" alt="Codex Plugin">
   <img src="https://img.shields.io/badge/Node.js-22%2B%20zero--deps-27272A?style=flat-square" alt="Node 22+">
-  <img src="https://img.shields.io/badge/license-All%20Rights%20Reserved-111111?style=flat-square" alt="All Rights Reserved -- No Anthropic AI Training">
+  <img src="https://img.shields.io/badge/license-MIT%20%2B%20No%20Claude-111111?style=flat-square" alt="MIT + No Claude">
 </p>
 
 Standalone, zero-dependency **MCP server** (stdio JSON-RPC 2.0), **CLI**, and **Agent Skill** for generating and editing raster images via the official **OpenAI Codex CLI** built-in `image_gen` tool using your **ChatGPT subscription** (`codex login`, no API key required), with an optional explicit opt-in **`OPENAI_API_KEY`** fallback (`gpt-image-2`, `gpt-image-1.5`, etc.).
@@ -30,7 +30,7 @@ Standalone, zero-dependency **MCP server** (stdio JSON-RPC 2.0), **CLI**, and **
 
 ```mermaid
 flowchart TD
-    subgraph CLIENT["MCP Clients (Antigravity / Claude Code / Codex / OpenCode) & CLI"]
+    subgraph CLIENT["MCP Clients (Antigravity / Codex / OpenCode) & CLI"]
         CALL["MCP Tool or CLI Call\ncodex_image_generate | codex_image_edit\ncodex_image_list | codex_image_config | codex_image_doctor"]
     end
 
@@ -131,20 +131,6 @@ Installs both the `codex-image` MCP server (`mcp_config.json`) and the `codex-im
 agy plugin install https://github.com/cyrus5x89/codex-image-mcp
 ```
 
-### Claude Code
-One-step marketplace install (Claude Code 2.1.275+), bundling the `codex-image` MCP server and skill:
-```text
-/plugin install codex-image-mcp --marketplace cyrus5x89/codex-image-mcp
-```
-Or via CLI / two-step marketplace commands:
-```bash
-claude plugin install codex-image-mcp --marketplace cyrus5x89/codex-image-mcp
-```
-```text
-/plugin marketplace add cyrus5x89/codex-image-mcp
-/plugin install codex-image-mcp@codex-image-mcp
-```
-
 ### OpenCode
 Register the MCP server globally without cloning (uses `package.json` `bin` via `npx`) and optionally install the skill:
 ```bash
@@ -185,14 +171,14 @@ node setup.mjs --dry-run
 
 # Register `codex-image` MCP server for installed clients (optionally set default output folder)
 node setup.mjs --out ~/Pictures/codex-image
-# Use --all to write all 4 client configs, or --update to git pull + register + run tests
+# Use --all to write all 3 client configs, or --update to git pull + register + run tests
 ```
 
 ### Configure Default Output Folder (Save Anywhere)
 
 By default, images are saved to `<cwd>/images`. You can configure any easy-to-find folder once (e.g. `~/Pictures/codex-image` or `~/Desktop/AI-Images`) — saved in `~/.config/codex-image-mcp/config.json`:
 
-- **Inside Claude Code / Antigravity / OpenCode chat** (via MCP tool `codex_image_config`):
+- **Inside Antigravity / OpenCode / Codex chat** (via MCP tool `codex_image_config`):
   Ask your agent: *"Set codex-image output folder to `~/Pictures/codex-image`"* (or `reset: true` to revert).
 - **Via CLI** (works with local clone or `npx`):
   ```bash
@@ -214,7 +200,6 @@ Registered client config paths:
 | Antigravity | `~/.gemini/config/mcp_config.json` | `mcpServers["codex-image"]` |
 | OpenCode | `~/.config/opencode/opencode.json` | `mcp.servers["codex-image"]` |
 | Codex | `~/.codex/config.toml` | `[mcp_servers.codex-image]` |
-| Claude Code | `~/.claude.json` | `mcpServers["codex-image"]` |
 
 ---
 
@@ -257,7 +242,7 @@ Keep multiple ChatGPT accounts signed in — each named account lives in its own
 
 When generating or editing images, if the active account hits `429` / `usage_limit_reached` (or an expired-token auth error), `codex-image-mcp` automatically records its `resets_at` cooldown in `~/.config/codex-image-mcp/accounts.json` and switches to the next ready account in the same call.
 
-**Slash commands (Antigravity `agy` / Claude Code / Codex):**
+**Slash commands (Antigravity `agy` / OpenCode / Codex):**
 - `/codex-image-login [name]` — sign in a new or existing ChatGPT Codex account into an isolated profile.
 - `/codex-image-accounts [list|use <name>|remove <name>|clear-cooldown]` — inspect or manage saved accounts.
 
@@ -337,4 +322,4 @@ node --test test/*.test.mjs
 
 ## License
 
-All Rights Reserved -- No Anthropic AI Training (see [LICENSE](LICENSE)). Preset taxonomy aligned with OpenAI Codex's Apache-2.0 `imagegen` skill.
+MIT License with No Anthropic / No Claude Exclusion (see [LICENSE](LICENSE)). Preset taxonomy aligned with OpenAI Codex's Apache-2.0 `imagegen` skill.

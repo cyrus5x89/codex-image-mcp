@@ -17,7 +17,6 @@
     "image-generation",
     "gpt-image",
     "openai",
-    "claude-code",
     "antigravity",
     "opencode"
   ],
@@ -35,7 +34,6 @@
     "setup.mjs",
     "plugin.json",
     "mcp_config.json",
-    ".claude-plugin/",
     ".codex-plugin/",
     ".agents/",
     "README.md",
