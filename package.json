@@ -41,10 +41,12 @@
   ],
   "scripts": {
     "test": "node --test test",
+    "test:bun": "bun test test",
     "setup": "node setup.mjs",
     "setup:dry": "node setup.mjs --dry-run"
   },
   "engines": {
+    "bun": ">=1.0",
     "node": ">=22.0.0"
   }
 }

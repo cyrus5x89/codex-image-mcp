@@ -1,4 +1,5 @@
-#!/usr/bin/env node
+#!/bin/sh
+':' //; [ "${FORCE_NODE:-0}" != "1" ] && [ -z "${NODE_OPTIONS:-}" ] && command -v bun >/dev/null 2>&1 && exec bun "$0" "$@"; exec node "$0" "$@"
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,9 +13,16 @@ const SERVER_NAME = 'codex-image';
 const repo = path.dirname(fileURLToPath(import.meta.url));
 const home = os.homedir();
 
-function resolveNodePath() {
+function resolveRuntimePath() {
+  if (process.env.CODEX_IMAGE_RUNTIME_BIN) return process.env.CODEX_IMAGE_RUNTIME_BIN;
   if (process.env.CODEX_IMAGE_NODE_BIN) return process.env.CODEX_IMAGE_NODE_BIN;
   if (process.platform !== 'win32') {
+    if (process.env.FORCE_NODE !== '1') {
+      const stableBun = [path.join(home, '.bun/bin/bun'), '/opt/homebrew/bin/bun', '/usr/local/bin/bun'].find((c) => {
+        try { fs.accessSync(c, fs.constants.X_OK); return true; } catch { return false; }
+      });
+      if (stableBun) return stableBun;
+    }
     let realExec = process.execPath;
     try { realExec = fs.realpathSync(process.execPath); } catch {}
     const stable = [path.join(home, '.local/bin/node'), '/opt/homebrew/bin/node', '/usr/local/bin/node'].find((c) => {
@@ -29,7 +37,7 @@ function resolveNodePath() {
   return process.execPath;
 }
 
-const nodePath = resolveNodePath();
+const runtimePath = resolveRuntimePath();
 const mcpPath = path.resolve(repo, 'scripts/mcp.mjs');
 const skillsSrcDir = path.resolve(repo, 'skills');
 
@@ -107,7 +115,7 @@ function tomlConfig(text) {
   const newline = text.includes('\r\n') ? '\r\n' : '\n';
   const block = [
     `[mcp_servers.${SERVER_NAME}]`,
-    `command = ${JSON.stringify(nodePath.replaceAll('\\', '/'))}`,
+    `command = ${JSON.stringify(runtimePath.replaceAll('\\', '/'))}`,
     `args = [${JSON.stringify(mcpPath.replaceAll('\\', '/'))}]`,
     '',
     '',
@@ -199,13 +207,13 @@ function run() {
       dir: '.gemini',
       skillsDir: '.gemini/config/skills',
       keys: ['mcpServers', SERVER_NAME],
-      value: { command: nodePath, args: [mcpPath], disabled: false },
+      value: { command: runtimePath, args: [mcpPath], disabled: false },
     },
     {
       file: '.config/opencode/opencode.json',
       dir: '.config/opencode',
       keys: ['mcp', 'servers', SERVER_NAME],
-      value: { type: 'local', command: [nodePath, mcpPath] },
+      value: { type: 'local', command: [runtimePath, mcpPath] },
     },
     {
       file: '.codex/config.toml',
@@ -287,8 +295,10 @@ function run() {
   }
 
   if (flags.has('--update')) {
-    if (dryRun) console.log(`Would run: ${nodePath} --test test (in ${repo})`);
-    else execFileSync(nodePath, ['--test', 'test'], { cwd: repo, stdio: 'inherit' });
+    const isBun = /(?:^|[/\\])bun(?:\.exe)?$/i.test(runtimePath);
+    const testArgs = isBun ? ['test', 'test'] : ['--test', 'test'];
+    if (dryRun) console.log(`Would run: ${runtimePath} ${testArgs.join(' ')} (in ${repo})`);
+    else execFileSync(runtimePath, testArgs, { cwd: repo, stdio: 'inherit' });
   }
 }
 

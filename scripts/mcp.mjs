@@ -1,4 +1,5 @@
-#!/usr/bin/env node
+#!/bin/sh
+':' //; [ "${FORCE_NODE:-0}" != "1" ] && [ -z "${NODE_OPTIONS:-}" ] && command -v bun >/dev/null 2>&1 && exec bun "$0" "$@"; exec node "$0" "$@"
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { listPresets, loadPresets } from '../src/prompt.mjs';

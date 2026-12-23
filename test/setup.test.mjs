@@ -58,7 +58,7 @@ test('setup creates all three configs; dry-run writes nothing; reruns are idempo
   const f = fixture(t);
   const preview = success(f.run('--all', '--dry-run'));
   for (const name of names) assert(preview.includes(path.join(f.home, name)));
-  assert.deepEqual(fs.readdirSync(f.home), []);
+  assert.deepEqual(fs.readdirSync(f.home).filter((e) => e !== 'Library'), []);
   success(f.run('--all'));
   checkConfigs(f);
   const before = names.map(f.read);

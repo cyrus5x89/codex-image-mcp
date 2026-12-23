@@ -329,7 +329,8 @@ console.log(outFile);
 `,
   );
 
-  const res = await withEnv({ CODEX_IMAGE_CODEX_BIN: fakeBin, CODEX_HOME: path.join(dir, 'codex-home') }, () =>
+  const isolatedCfg = { XDG_CONFIG_HOME: path.join(dir, 'xdg'), CODEX_IMAGE_CONFIG_PATH: '', CODEX_IMAGE_ACCOUNTS_DIR: '' };
+  const res = await withEnv({ ...isolatedCfg, CODEX_IMAGE_CODEX_BIN: fakeBin, CODEX_HOME: path.join(dir, 'codex-home') }, () =>
     runImage({
       preset: 'identity-preserve',
       request: 'swap jacket to charcoal wool coat',
@@ -357,7 +358,7 @@ console.log(outFile);
 
   // Preflight rejects missing codex binary before claiming any files or directories
   const untouchedOut = path.join(dir, 'never-created');
-  const noBin = await withEnv({ CODEX_IMAGE_CODEX_BIN: path.join(dir, 'missing-codex') }, () =>
+  const noBin = await withEnv({ ...isolatedCfg, CODEX_IMAGE_CODEX_BIN: path.join(dir, 'missing-codex') }, () =>
     runImage({ preset: 'logo-brand', request: 'leaf', cwd: dir, out: untouchedOut, name: 'x' }),
   );
   assert.equal(noBin.ok, false);
@@ -400,7 +401,8 @@ console.log('session id: ${mySid}');
 `,
   );
 
-  const recovered = await withEnv({ CODEX_IMAGE_CODEX_BIN: fakeRecover, CODEX_HOME: codexHome }, () =>
+  const isolatedCfg = { XDG_CONFIG_HOME: path.join(dir, 'xdg'), CODEX_IMAGE_CONFIG_PATH: '', CODEX_IMAGE_ACCOUNTS_DIR: '' };
+  const recovered = await withEnv({ ...isolatedCfg, CODEX_IMAGE_CODEX_BIN: fakeRecover, CODEX_HOME: codexHome }, () =>
     runImage({
       preset: 'ads-marketing',
       request: 'minimal skincare dropper',
@@ -422,7 +424,7 @@ console.log('session id: ${mySid}');
     dir,
     `console.error('429 Too Many Requests: usage_limit_reached resets_at: 1800000000'); process.exit(1);`,
   );
-  const quotaRes = await withEnv({ CODEX_IMAGE_CODEX_BIN: fakeQuota, CODEX_HOME: codexHome }, () =>
+  const quotaRes = await withEnv({ ...isolatedCfg, CODEX_IMAGE_CODEX_BIN: fakeQuota, CODEX_HOME: codexHome }, () =>
     runImage({ preset: 'logo-brand', request: 'geometric leaf mark', cwd: dir, out: path.join(dir, 'out'), name: 'q' }),
   );
   assert.equal(quotaRes.ok, false);
