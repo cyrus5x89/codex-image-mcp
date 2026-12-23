@@ -1,5 +1,4 @@
-#!/bin/sh
-':' //; [ "${FORCE_NODE:-0}" != "1" ] && [ -z "${NODE_OPTIONS:-}" ] && command -v bun >/dev/null 2>&1 && exec bun "$0" "$@"; exec node "$0" "$@"
+#!/usr/bin/env bun
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,22 +16,10 @@ function resolveRuntimePath() {
   if (process.env.CODEX_IMAGE_RUNTIME_BIN) return process.env.CODEX_IMAGE_RUNTIME_BIN;
   if (process.env.CODEX_IMAGE_NODE_BIN) return process.env.CODEX_IMAGE_NODE_BIN;
   if (process.platform !== 'win32') {
-    if (process.env.FORCE_NODE !== '1') {
-      const stableBun = [path.join(home, '.bun/bin/bun'), '/opt/homebrew/bin/bun', '/usr/local/bin/bun'].find((c) => {
-        try { fs.accessSync(c, fs.constants.X_OK); return true; } catch { return false; }
-      });
-      if (stableBun) return stableBun;
-    }
-    let realExec = process.execPath;
-    try { realExec = fs.realpathSync(process.execPath); } catch {}
-    const stable = [path.join(home, '.local/bin/node'), '/opt/homebrew/bin/node', '/usr/local/bin/node'].find((c) => {
-      try {
-        return fs.realpathSync(c) === realExec;
-      } catch {
-        return false;
-      }
+    const stableBun = [path.join(home, '.bun/bin/bun'), '/opt/homebrew/bin/bun', '/usr/local/bin/bun'].find((c) => {
+      try { fs.accessSync(c, fs.constants.X_OK); return true; } catch { return false; }
     });
-    if (stable) return stable;
+    if (stableBun) return stableBun;
   }
   return process.execPath;
 }
@@ -295,10 +282,8 @@ function run() {
   }
 
   if (flags.has('--update')) {
-    const isBun = /(?:^|[/\\])bun(?:\.exe)?$/i.test(runtimePath);
-    const testArgs = isBun ? ['test', 'test'] : ['--test', 'test'];
-    if (dryRun) console.log(`Would run: ${runtimePath} ${testArgs.join(' ')} (in ${repo})`);
-    else execFileSync(runtimePath, testArgs, { cwd: repo, stdio: 'inherit' });
+    if (dryRun) console.log(`Would run: ${runtimePath} test test (in ${repo})`);
+    else execFileSync(runtimePath, ['test', 'test'], { cwd: repo, stdio: 'inherit' });
   }
 }
 

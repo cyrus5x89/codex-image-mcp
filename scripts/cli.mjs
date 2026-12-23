@@ -1,5 +1,4 @@
-#!/bin/sh
-':' //; [ "${FORCE_NODE:-0}" != "1" ] && [ -z "${NODE_OPTIONS:-}" ] && command -v bun >/dev/null 2>&1 && exec bun "$0" "$@"; exec node "$0" "$@"
+#!/usr/bin/env bun
 import path from 'node:path';
 import { listPresets } from '../src/prompt.mjs';
 import { doctor, loginCodex } from '../src/codex.mjs';
