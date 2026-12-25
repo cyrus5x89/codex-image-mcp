@@ -94,7 +94,7 @@ export function codexQuota(log) {
   };
 }
 
-export function codexAuthError(log) {
+function codexAuthError(log) {
   return AUTH_ERR_RE.test(log);
 }
 

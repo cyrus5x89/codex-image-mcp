@@ -6,7 +6,7 @@ import { getConfigDir, resolveWriteTarget } from './config.mjs';
 import { expandHome, hasControlPathChars } from './image.mjs';
 
 export const DEFAULT_ACCOUNT = 'default';
-export const DEFAULT_COOLDOWN_SEC = 3600;
+const DEFAULT_COOLDOWN_SEC = 3600;
 
 const ACCOUNT_NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const WIN_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
@@ -17,7 +17,7 @@ export function getDefaultCodexHome() {
     : path.join(os.homedir(), '.codex');
 }
 
-export function getAccountsRoot() {
+function getAccountsRoot() {
   const explicit = (process.env.CODEX_IMAGE_ACCOUNTS_DIR || '').trim();
   if (explicit && !hasControlPathChars(explicit)) {
     return path.resolve(expandHome(explicit));

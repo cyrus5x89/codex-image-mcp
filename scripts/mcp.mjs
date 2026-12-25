@@ -9,10 +9,10 @@ import { resolveOpenAiKey } from '../src/openai.mjs';
 import { runImage } from '../src/run.mjs';
 
 const PKG_PATH = fileURLToPath(new URL('../package.json', import.meta.url));
-const GUIDE_PATH = fileURLToPath(new URL('../docs/GUIDE.md', import.meta.url));
+const GUIDE_PATH = fileURLToPath(new URL('../skills/codex-image/references/guide.md', import.meta.url));
 const GUIDE_URI = 'codex-image://guide';
 
-let VERSION = '0.2.0';
+let VERSION = '0.3.0';
 try {
   VERSION = JSON.parse(fs.readFileSync(PKG_PATH, 'utf8')).version || VERSION;
 } catch {}

@@ -1,6 +1,6 @@
 {
   "name": "codex-image-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Zero-dependency MCP server and CLI for generating and editing images via OpenAI Codex CLI built-in image_gen (ChatGPT subscription), with optional opt-in OPENAI_API_KEY fallback.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
@@ -41,8 +41,10 @@
   ],
   "scripts": {
     "test": "bun test test",
+    "check": "knip && fallow dead-code --format json --quiet --fail-on-issues >/dev/null && bun test test",
     "setup": "bun setup.mjs",
-    "setup:dry": "bun setup.mjs --dry-run"
+    "setup:dry": "bun setup.mjs --dry-run",
+    "setup:check": "bun setup.mjs --check"
   },
   "engines": {
     "bun": ">=1.0"

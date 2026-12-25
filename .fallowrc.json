@@ -1,0 +1,4 @@
+{
+  "entry": ["setup.mjs", "test/*.test.mjs"],
+  "ignoreBinaries": ["knip", "fallow"]
+}

@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "codex-image": {
-      "command": "node",
+      "command": "bun",
       "args": [
         "${PLUGIN_ROOT}/scripts/mcp.mjs"
       ]

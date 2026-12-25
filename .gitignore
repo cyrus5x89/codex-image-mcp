@@ -4,3 +4,4 @@ node_modules/
 .env
 .codex-image-*.spec.txt
 images/
+.fallow/

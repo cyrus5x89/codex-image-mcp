@@ -5,28 +5,39 @@ description: >-
   over your ChatGPT subscription, zero API key by default, with optional opt-in OPENAI_API_KEY).
   Provides 20 structured presets (12 generate, 8 edit), 4 orthogonal look groups (lens, format,
   light, finish), atomic output claiming, session-scoped recovery, and aspect QA.
-  Use when asked to generate or edit photos, product shots, ads, UI mockups, storyboards,
-  cutouts, relighting, or composites.
+  Use for photos, product shots, ads, UI mockups, storyboards, cutouts, relighting, or composites;
+  do not use for vector SVG authoring, video rendering, or non-image tasks.
 ---
 
 # codex-image
 
-Use the bundled `codex-image` MCP tools (`codex_image_list`, `codex_image_generate`, `codex_image_edit`, `codex_image_login`, `codex_image_accounts`, `codex_image_config`, `codex_image_doctor`) for raster image generation and editing. If MCP tools are not registered in the current client (e.g. skill-only Codex plugin install), invoke the equivalent CLI (`codex-image ...` or `node scripts/cli.mjs ...`).
+MCP-first raster image generator and editor. Call the `codex-image` MCP tools (`codex_image_list`, `codex_image_generate`, `codex_image_edit`, `codex_image_config`, `codex_image_doctor`, `codex_image_login`, `codex_image_accounts`) when mounted; fall back to the `codex-image` CLI (`~/.local/bin/codex-image` or `bun scripts/cli.mjs`) when MCP is disabled (e.g., OpenCode default) or unavailable.
 
 ## Workflow
 
-1. **Optional default output folder**: if the user wants generated images saved to a specific easy-to-find folder (e.g. `~/Pictures/codex-image` or `~/Desktop/images`), call `codex_image_config({ out_dir: "<path>" })` once (persists in `~/.config/codex-image-mcp/config.json`).
-2. **Discover presets & looks once**: call `codex_image_list` (20 presets: 12 generate, 8 edit; 4 look groups: `lens`, `format`, `light`, `finish` — max 1 per group).
-   - **Live-Action-Only Optics**: Never pass `lens` looks (`24mm`-`macro`), photo `finish` looks (`film`/`phone`), or camera specs (`mm`, `f/stop`, `5600K`, shutter, ISO, `eyes directly to lens`) on 2D/3D stylized presets (`stylized-concept`, `illustration-story`, `storyboard`, `logo-brand`, `scientific-educational`) or animated/comic prompts. Direct 2D/3D framing with shot scale, angle, perspective, and craft medium only.
-3. **Keep requests lean**: do not repeat fields already covered by `preset`, `looks`, `words`, `refs`, or `set`. Describe only subject, action, concrete setting, and material cues.
-4. **Preview first if complex**: pass `dry_run: true` to inspect the compiled 14-field spec with 0 model calls.
-5. **Generate vs Edit**:
-   - New images (including style/subject ref-guided generations): `codex_image_generate`.
-   - Modifying existing local images: `codex_image_edit` with `refs` (`Image 1` = edit target, preloaded via `view_image`; `compositing` requires >= 2 refs).
-   - Default backend is always `api: "codex"` (ChatGPT subscription via `codex login`). Multiple accounts are supported via `codex_image_login` / `codex-image login [name]` and `codex_image_accounts` — generation automatically fails over to the next ready account when the active one hits its usage limit. Only pass `api: "openai"` when the user explicitly opts in to paid `OPENAI_API_KEY` usage.
-6. **Quota & Visual QA**:
-   - Inspect every saved PNG at 100% and thumbnail size; check `warnings[]` for `aspect_off: true` (>8% drift) or automatic account switches.
-   - Iterate one detail at a time using `set` overrides or `codex_image_edit` instead of regenerating from scratch.
-   - If `quota: true` (exit `5`) is returned after all accounts are exhausted, add another account with `codex-image login <name>` or stop retrying until `resets_at`.
+1. **Default output folder (optional):** Call `codex_image_config({ out_dir: "<path>" })` (or `codex-image config --out <path>`) once to persist a default save folder.
+2. **Select preset and looks:** Run `codex_image_list` (or `codex-image --list`) once to inspect the 20 presets (12 generate, 8 edit) and 4 orthogonal look groups (`lens`, `format`, `light`, `finish`; max 1 per group).
+   - **Live-Action-Only Optics:** Never pass `lens` (`24mm`-`macro`), photo `finish` (`film`, `phone`), or camera specs (`mm`, `f/stop`, `5600K`, shutter, ISO, `eyes directly to lens`) on stylized 2D/3D presets (`stylized-concept`, `illustration-story`, `storyboard`, `logo-brand`, `scientific-educational`).
+3. **Keep requests lean:** Describe only subject, action, concrete setting, and material cues not already locked by `preset`, `looks`, `words`, `refs`, or `set`.
+4. **Dry-run complex specs:** Pass `dry_run: true` (`--dry`) to inspect the compiled 14-field spec with 0 model calls.
+5. **Generate vs. Edit:**
+   - New images (including ref-guided generation): `codex_image_generate` / `codex-image <preset> "<request>"`.
+   - Local image edits: `codex_image_edit` with `refs` (`Image 1` = edit target preloaded via `view_image`; `compositing` requires >= 2 refs).
+   - Default backend is `api: "codex"` (ChatGPT subscription with automatic multi-account failover). Pass `api: "openai"` (`--api openai`) only when the user explicitly opts in to paid `OPENAI_API_KEY` billing.
+6. **Visual QA:** Inspect every saved image at 100% and thumbnail size; check `warnings[]` for `aspect_off: true` (>8% drift) or automatic account switches. Iterate one detail at a time via `set` or `codex_image_edit`.
 
-Read the MCP resource `codex-image://guide` (or `docs/GUIDE.md`) for Look Bible and ingredient-first realism guidance.
+## Exit Codes & JSON Contract
+
+| Code | Meaning | JSON Shape |
+| :--- | :--- | :--- |
+| `0` | Success (or `--help` / `--list` / `--dry`) | `{ok: true, images[], prompt_file, warnings[], errors: []}` |
+| `1` | Validation, auth, missing CLI/ref, or runtime error | `{ok: false, errors: [{msg, fix}]}` |
+| `5` | Quota exhausted (`429` / all accounts in cooldown) | `{ok: false, quota: true, exit: 5, errors: [{msg, fix, resets_at}]}` |
+
+On exit `5` (`quota: true`), stop retrying until `resets_at` or add another account with `codex-image login <name>`.
+
+## References (Read Lazily)
+
+- Read [references/guide.md](references/guide.md) (MCP resource `codex-image://guide`) when planning multi-image series (Look Bible), ingredient-first refs, or visual QA.
+- Read [references/cli-and-presets.md](references/cli-and-presets.md) when you need the full preset/look catalog, 14 schema fields, CLI flags, or environment variables.
+- Read [references/accounts-and-login.md](references/accounts-and-login.md) when troubleshooting multi-account login, failover, cooldowns, or output config precedence.

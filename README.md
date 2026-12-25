@@ -164,14 +164,14 @@ git clone https://github.com/cyrus5x89/codex-image-mcp.git
 cd codex-image-mcp
 
 # Verify prerequisites
-node scripts/cli.mjs doctor --text
+bun scripts/cli.mjs doctor --text
 
-# Preview which client configs will be updated (writes nothing)
-node setup.mjs --dry-run
+# Preview which client configs, bin, and skills will be updated (writes nothing)
+bun setup.mjs --dry-run
 
-# Register `codex-image` MCP server for installed clients (optionally set default output folder)
-node setup.mjs --out ~/Pictures/codex-image
-# Use --all to write all 3 client configs, or --update to git pull + register + run tests
+# Register `codex-image` MCP server, CLI symlink (~/.local/bin/codex-image), and 3 skills
+bun setup.mjs --out ~/Pictures/codex-image
+# Use --all to configure all 3 clients, --check to verify read-only, or --home <dir> for isolated installs
 ```
 
 ### Configure Default Output Folder (Save Anywhere)
@@ -214,7 +214,7 @@ Registered client config paths:
 | `codex_image_login` | Sign in an additional ChatGPT Codex account into an isolated profile (`~/.config/codex-image-mcp/accounts/<name>/`) for automatic quota failover. |
 | `codex_image_accounts` | List all configured Codex accounts (ready / cooldown / email / plan), switch active account, remove a saved account, or clear cooldown. |
 | `codex_image_doctor` | Verify `codex` CLI binary, version, multi-account pool status, effective output folder, and whether opt-in `OPENAI_API_KEY` is configured (boolean only). |
-| `codex-image://guide` | MCP markdown resource (`docs/GUIDE.md`) covering Look Bible rules, ingredient-first realism, and visual QA. |
+| `codex-image://guide` | MCP markdown resource (`skills/codex-image/references/guide.md`) covering Look Bible rules, ingredient-first realism, and visual QA. |
 
 ---
 
@@ -315,9 +315,9 @@ node scripts/cli.mjs product-mockup "minimal ceramic mug on warm travertine ston
 ## Testing
 
 ```bash
-npm test
+bun run check
 # or
-node --test test/*.test.mjs
+bun test test
 ```
 
 ## License
