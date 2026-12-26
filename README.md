@@ -49,7 +49,7 @@ flowchart TD
         subgraph CODEX["Default: ChatGPT Subscription (codex exec)"]
             SPEC["Write temp .codex-image-stem.spec.txt\n(avoids inline multi-line truncation)"]
             REFS["Prepend view_image instructions for each ref\n(loads local images into Codex EDIT flow context)"]
-            SPAWN["Spawn: codex exec -s workspace-write\n--skip-git-repo-check - (cwd + stdin prompt)\nBuilt-in image_gen via ChatGPT login (900s timeout)"]
+            SPAWN["Spawn: codex exec --ignore-user-config -m gpt-6.2-sol\n-c model_reasoning_effort=low -c model_provider=openai\n-c approval_policy=never -s workspace-write\n--skip-git-repo-check - (cwd + stdin prompt)\nBuilt-in image_gen via ChatGPT login (900s timeout)"]
         end
         subgraph OPENAI["Opt-in: Paid OpenAI Images API (api='openai')"]
             API["POST /v1/images/generations (JSON)\nor /v1/images/edits (multipart FormData with refs)\nAuth via OPENAI_API_KEY (strips key on cross-host redirect)"]
@@ -97,7 +97,7 @@ flowchart TD
    - Verifies the `codex` binary (or `OPENAI_API_KEY` for `api: "openai"`) before creating directories or files, and rejects unsafe stems (`/`, `\`, `..`, reserved device names).
    - Atomically claims `<stem>.prompt.txt` with `O_CREAT | O_EXCL`, increments suffixes (`-2`, `-3`, …), and labels multi-variant outputs `-v1.png`, `-v2.png` so concurrent agent runs never collide.
 3. **Default ChatGPT Path (`src/codex.mjs`)**
-   - Invokes `codex exec -s workspace-write --skip-git-repo-check -` with `cwd` and pipes instructions over stdin (zero user text in argv, safe on Windows `.cmd` and Unix shells) using your signed-in ChatGPT subscription (`codex login`).
+   - Invokes `codex exec --ignore-user-config -m gpt-6.2-sol -c model_reasoning_effort=low -c model_provider=openai -c approval_policy=never -s workspace-write --skip-git-repo-check -` with `cwd` and pipes instructions over stdin (zero user text in argv, safe on Windows `.cmd` and Unix shells) using your signed-in ChatGPT subscription (`codex login`). Locking `-m gpt-6.2-sol` (override via `CODEX_IMAGE_CODEX_MODEL`), `model_reasoning_effort=low`, `model_provider=openai`, `approval_policy=never`, and `--ignore-user-config` (automatically retrying without `--ignore-user-config` on older Codex CLI builds) keeps image runs fast and prevents user `config.toml` defaults (e.g. `gpt-6.3-astra`, `xhigh` reasoning, MCP servers, or proxy providers) from interfering with built-in `image_gen`.
    - Passes the compiled spec via a temporary `.codex-image-<stem>-<id>.spec.txt` file (deleted automatically on exit) and instructs Codex to preload local references with `view_image` so built-in `image_gen` runs in true **EDIT flow**.
 4. **Optional Opt-in OpenAI API Path (`src/openai.mjs`)**
    - Used **only** when explicitly requested via `api: "openai"` (MCP) or `--api openai` (CLI).
@@ -303,6 +303,7 @@ node scripts/cli.mjs product-mockup "minimal ceramic mug on warm travertine ston
 | `CODEX_IMAGE_ACCOUNTS_DIR` | Override isolated multi-account `CODEX_HOME` root (default `~/.config/codex-image-mcp/accounts`). |
 | `CODEX_HOME` | Override Codex home directory (default `~/.codex`, used for session recovery in `generated_images/`). |
 | `CODEX_IMAGE_CODEX_BIN` | Override path to `codex` executable. |
+| `CODEX_IMAGE_CODEX_MODEL` | Override locked Codex agent model for built-in `image_gen` (default `gpt-6.2-sol`; rejects OpenAI Images API slugs like `gpt-image-*`, `chatgpt-image-*`, `dall-e-*`). |
 | `CODEX_IMAGE_CODEX_TIMEOUT` | Shorter Codex timeout override in seconds (`1..899`, default `900`). |
 | `CODEX_IMAGE_MAX_WORKERS` | Cap variant concurrency (`1..3`, default `3`). |
 | `OPENAI_API_KEY` | Optional API key used **only** when explicitly opting in via `--api openai` / `api: "openai"`. |

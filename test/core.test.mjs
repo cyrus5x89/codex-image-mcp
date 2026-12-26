@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { buildPrompt, listPresets, validateName } from '../src/prompt.mjs';
 import { getConfigStatus, resolveDefaultOutDir, setOutDir } from '../src/config.mjs';
 import { aspectDrift, claimImagePaths, imageDimensions, imageOk, parseImageBuffer } from '../src/image.mjs';
-import { codexQuota, newestCodexImage, QUOTA_EXIT } from '../src/codex.mjs';
+import { codexQuota, doctor, newestCodexImage, QUOTA_EXIT } from '../src/codex.mjs';
 import { resolveApiSize, validateApiKey, validateLocalTestUrl } from '../src/openai.mjs';
 import { runImage } from '../src/run.mjs';
 
@@ -46,10 +48,10 @@ function makeWebpVp8x(w, h) {
   return buf;
 }
 
-function makeFakeCodex(dir, scriptBody) {
-  const bin = path.join(dir, process.platform === 'win32' ? 'fake-codex.cmd' : 'fake-codex');
+function makeFakeCodex(dir, scriptBody, fileName = 'fake-codex') {
+  const bin = path.join(dir, process.platform === 'win32' ? `${fileName}.cmd` : fileName);
   if (process.platform === 'win32') {
-    const js = path.join(dir, 'fake-codex.mjs');
+    const js = path.join(dir, `${fileName}.mjs`);
     fs.writeFileSync(js, scriptBody);
     fs.writeFileSync(bin, `@echo off\r\n"${process.execPath}" "${js}" %*\r\n`);
   } else {
@@ -329,7 +331,7 @@ console.log(outFile);
 `,
   );
 
-  const isolatedCfg = { XDG_CONFIG_HOME: path.join(dir, 'xdg'), CODEX_IMAGE_CONFIG_PATH: '', CODEX_IMAGE_ACCOUNTS_DIR: '' };
+  const isolatedCfg = { XDG_CONFIG_HOME: path.join(dir, 'xdg'), CODEX_IMAGE_CONFIG_PATH: '', CODEX_IMAGE_ACCOUNTS_DIR: '', CODEX_IMAGE_CODEX_MODEL: '' };
   const res = await withEnv({ ...isolatedCfg, CODEX_IMAGE_CODEX_BIN: fakeBin, CODEX_HOME: path.join(dir, 'codex-home') }, () =>
     runImage({
       preset: 'identity-preserve',
@@ -345,12 +347,150 @@ console.log(outFile);
   assert.equal(res.images.length, 1);
   assert.equal(res.images[0].w, 1536);
   assert.equal(res.images[0].h, 1024);
+  assert.equal(res.images[0].model, 'codex image_gen (gpt-6.2-sol, ChatGPT subscription)');
 
   const captured = JSON.parse(fs.readFileSync(capturePath, 'utf8'));
-  assert.deepEqual(captured.args, ['exec', '-s', 'workspace-write', '--skip-git-repo-check', '-']);
+  assert.deepEqual(captured.args, [
+    'exec',
+    '--ignore-user-config',
+    '-m',
+    'gpt-6.2-sol',
+    '-c',
+    'model_reasoning_effort=low',
+    '-c',
+    'model_provider=openai',
+    '-c',
+    'approval_policy=never',
+    '-s',
+    'workspace-write',
+    '--skip-git-repo-check',
+    '-',
+  ]);
   assert.match(captured.msg, /view_image tool \(Image 1\)/);
   assert.match(captured.msg, /EDIT flow/);
+  assert.match(captured.msg, /never copy any pre-existing image/);
   assert.match(captured.specText, /Input images: Image 1: edit target/);
+
+  // Explicit `model` option is OpenAI-API-only and must never override the locked Codex model
+  const ignoredModelRes = await withEnv({ ...isolatedCfg, CODEX_IMAGE_CODEX_BIN: fakeBin, CODEX_HOME: path.join(dir, 'codex-home'), CODEX_IMAGE_CODEX_MODEL: undefined }, () =>
+    runImage({
+      preset: 'logo-brand',
+      request: 'minimal leaf emblem',
+      model: 'gpt-6.3-astra',
+      cwd: dir,
+      out: path.join(dir, 'out'),
+      name: 'lock-check',
+    }),
+  );
+  assert.equal(ignoredModelRes.ok, true, JSON.stringify(ignoredModelRes));
+  assert.equal(ignoredModelRes.images[0].model, 'codex image_gen (gpt-6.2-sol, ChatGPT subscription)');
+  const capturedLocked = JSON.parse(fs.readFileSync(capturePath, 'utf8'));
+  assert.equal(capturedLocked.args[capturedLocked.args.indexOf('-m') + 1], 'gpt-6.2-sol');
+
+  // Valid CODEX_IMAGE_CODEX_MODEL env override works
+  const envOverrideRes = await withEnv({ ...isolatedCfg, CODEX_IMAGE_CODEX_BIN: fakeBin, CODEX_HOME: path.join(dir, 'codex-home'), CODEX_IMAGE_CODEX_MODEL: 'gpt-6.1-terra' }, () =>
+    runImage({
+      preset: 'logo-brand',
+      request: 'minimal wave emblem',
+      cwd: dir,
+      out: path.join(dir, 'out'),
+      name: 'override-check',
+    }),
+  );
+  assert.equal(envOverrideRes.ok, true, JSON.stringify(envOverrideRes));
+  assert.equal(envOverrideRes.images[0].model, 'codex image_gen (gpt-6.1-terra, ChatGPT subscription)');
+  const capturedOverride = JSON.parse(fs.readFileSync(capturePath, 'utf8'));
+  assert.equal(capturedOverride.args[capturedOverride.args.indexOf('-m') + 1], 'gpt-6.1-terra');
+
+  // Invalid or Images-API-only CODEX_IMAGE_CODEX_MODEL fails fast before claiming paths and in doctor()
+  for (const badModel of ['gpt-image-2', 'gpt-image-1.5', 'chatgpt-image-latest', 'dall-e-3', 'dall-e-2', '-m evil', 'bad model', 'foo&calc']) {
+    const untouchedBadModelOut = path.join(dir, `never-bad-model-${badModel.replace(/[^a-z0-9]/gi, '_')}`);
+    const badRes = await withEnv({ ...isolatedCfg, CODEX_IMAGE_CODEX_BIN: fakeBin, CODEX_HOME: path.join(dir, 'codex-home'), CODEX_IMAGE_CODEX_MODEL: badModel }, () =>
+      runImage({ preset: 'logo-brand', request: 'leaf', cwd: dir, out: untouchedBadModelOut, name: 'x' }),
+    );
+    assert.equal(badRes.ok, false, `must reject CODEX_IMAGE_CODEX_MODEL=${badModel}`);
+    assert.equal(fs.existsSync(untouchedBadModelOut), false);
+    const badDoc = await withEnv({ ...isolatedCfg, CODEX_IMAGE_CODEX_BIN: fakeBin, CODEX_HOME: path.join(dir, 'codex-home'), CODEX_IMAGE_CODEX_MODEL: badModel }, () =>
+      doctor(),
+    );
+    assert.equal(badDoc.ok, false);
+    assert.equal(badDoc.codex.model, null);
+    assert.ok(badDoc.errors.length >= 1);
+  }
+
+  // Older Codex CLI builds without --ignore-user-config automatically fall back while keeping model/provider/approval locked
+  const legacyCallsPath = path.join(dir, 'legacy-calls.jsonl');
+  const fakeLegacyCodex = makeFakeCodex(
+    dir,
+    `
+import fs from 'node:fs';
+import path from 'node:path';
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(legacyCallsPath)}, JSON.stringify(args) + '\\n');
+if (args.includes('--ignore-user-config')) {
+  console.error("error: unexpected argument '--ignore-user-config' found");
+  process.exit(2);
+}
+const cwd = process.cwd();
+const msg = fs.readFileSync(0, 'utf8');
+const specMatch = msg.match(/\\.\\/(\\.codex-image-[^\\s]+\\.spec\\.txt)/);
+const outMatch = msg.match(/copy the final PNG to \\.\\/([^\\s]+)/);
+if (!fs.existsSync(path.join(cwd, specMatch[1]))) process.exit(3);
+const outFile = path.join(cwd, outMatch[1]);
+fs.mkdirSync(path.dirname(outFile), { recursive: true });
+const png = Buffer.alloc(14000);
+Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]).copy(png, 0);
+png.writeUInt32BE(13, 8); png.write('IHDR', 12, 'ascii');
+png.writeUInt32BE(1024, 16); png.writeUInt32BE(1024, 20);
+fs.writeFileSync(outFile, png);
+console.log(outFile);
+`,
+    'fake-legacy-codex',
+  );
+  const legacyRes = await withEnv({ ...isolatedCfg, CODEX_IMAGE_CODEX_BIN: fakeLegacyCodex, CODEX_HOME: path.join(dir, 'codex-home') }, () =>
+    runImage({
+      preset: 'logo-brand',
+      request: 'minimal legacy emblem',
+      cwd: dir,
+      out: path.join(dir, 'out'),
+      name: 'legacy-fallback',
+    }),
+  );
+  assert.equal(legacyRes.ok, true, JSON.stringify(legacyRes));
+  assert.equal(legacyRes.images[0].model, 'codex image_gen (gpt-6.2-sol, ChatGPT subscription)');
+  const legacyCalls = fs.readFileSync(legacyCallsPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(legacyCalls.length, 2);
+  assert.equal(legacyCalls[0].includes('--ignore-user-config'), true);
+  assert.deepEqual(legacyCalls[1], [
+    'exec',
+    '-m',
+    'gpt-6.2-sol',
+    '-c',
+    'model_reasoning_effort=low',
+    '-c',
+    'model_provider=openai',
+    '-c',
+    'approval_policy=never',
+    '-s',
+    'workspace-write',
+    '--skip-git-repo-check',
+    '-',
+  ]);
+
+  // CLI doctor --text displays locked codex model and fails closed on invalid CODEX_IMAGE_CODEX_MODEL
+  const cliPath = fileURLToPath(new URL('../scripts/cli.mjs', import.meta.url));
+  const docOk = spawnSync(process.execPath, [cliPath, 'doctor', '--text'], {
+    env: { ...process.env, ...isolatedCfg, CODEX_IMAGE_CODEX_BIN: fakeBin, CODEX_HOME: path.join(dir, 'codex-home') },
+    encoding: 'utf8',
+  });
+  assert.equal(docOk.status, 0, docOk.stderr);
+  assert.match(docOk.stdout, /^codex model: gpt-6\.2-sol$/m);
+  const docBad = spawnSync(process.execPath, [cliPath, 'doctor', '--text'], {
+    env: { ...process.env, ...isolatedCfg, CODEX_IMAGE_CODEX_BIN: fakeBin, CODEX_HOME: path.join(dir, 'codex-home'), CODEX_IMAGE_CODEX_MODEL: 'chatgpt-image-latest' },
+    encoding: 'utf8',
+  });
+  assert.equal(docBad.status, 1);
+  assert.match(docBad.stderr, /OpenAI Images API model/);
 
   // Temp spec file must be cleaned up
   const leftoverSpecs = fs.readdirSync(dir).filter((f) => f.startsWith('.codex-image-'));
@@ -401,7 +541,7 @@ console.log('session id: ${mySid}');
 `,
   );
 
-  const isolatedCfg = { XDG_CONFIG_HOME: path.join(dir, 'xdg'), CODEX_IMAGE_CONFIG_PATH: '', CODEX_IMAGE_ACCOUNTS_DIR: '' };
+  const isolatedCfg = { XDG_CONFIG_HOME: path.join(dir, 'xdg'), CODEX_IMAGE_CONFIG_PATH: '', CODEX_IMAGE_ACCOUNTS_DIR: '', CODEX_IMAGE_CODEX_MODEL: '' };
   const recovered = await withEnv({ ...isolatedCfg, CODEX_IMAGE_CODEX_BIN: fakeRecover, CODEX_HOME: codexHome }, () =>
     runImage({
       preset: 'ads-marketing',

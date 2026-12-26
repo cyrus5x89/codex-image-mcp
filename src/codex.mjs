@@ -18,8 +18,14 @@ import {
 
 const DEFAULT_CODEX_TIMEOUT_SEC = 900;
 const DEFAULT_LOGIN_TIMEOUT_SEC = 180;
+const DEFAULT_CODEX_MODEL = 'gpt-6.2-sol';
+const DEFAULT_CODEX_REASONING_EFFORT = 'low';
 export const QUOTA_EXIT = 5;
 
+const SAFE_CODEX_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const OPENAI_IMAGE_MODEL_RE = /^(?:gpt-image-|chatgpt-image-|dall-e-)/i;
+const UNSUPPORTED_IGNORE_CONFIG_RE =
+  /(?:unexpected|unknown|unrecognized)[^\n]*--ignore-user-config|--ignore-user-config[^\n]*(?:unexpected|unknown|unrecognized|wasn't expected)/i;
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 const WIN_CMD_META_RE = /["\r\n&|<>^%!]/;
@@ -52,6 +58,30 @@ export function findCodexBin() {
     }
   }
   return null;
+}
+
+export function resolveCodexModel() {
+  const raw = (process.env.CODEX_IMAGE_CODEX_MODEL || '').trim();
+  if (!raw) return { ok: true, model: DEFAULT_CODEX_MODEL };
+  if (OPENAI_IMAGE_MODEL_RE.test(raw)) {
+    return {
+      ok: false,
+      error: {
+        msg: `CODEX_IMAGE_CODEX_MODEL ${JSON.stringify(raw)} is an OpenAI Images API model, not a Codex CLI agent model (built-in image_gen already uses gpt-image-2 internally)`,
+        fix: `unset CODEX_IMAGE_CODEX_MODEL to use default ${DEFAULT_CODEX_MODEL}, or pass --api openai`,
+      },
+    };
+  }
+  if (!SAFE_CODEX_MODEL_RE.test(raw)) {
+    return {
+      ok: false,
+      error: {
+        msg: `invalid CODEX_IMAGE_CODEX_MODEL ${JSON.stringify(raw)}`,
+        fix: `set a valid Codex model slug (e.g. ${DEFAULT_CODEX_MODEL}) or unset CODEX_IMAGE_CODEX_MODEL`,
+      },
+    };
+  }
+  return { ok: true, model: raw };
 }
 
 function resolveCodexTimeout(explicitSec = null) {
@@ -296,6 +326,17 @@ export async function runCodex({
     };
   }
 
+  const modelCheck = resolveCodexModel();
+  if (!modelCheck.ok) {
+    return {
+      error: modelCheck.error.msg,
+      secs: 0,
+      model: null,
+      quota: false,
+    };
+  }
+  const codexModel = modelCheck.model;
+
   const effectiveCodexHome = codexHome ? path.resolve(codexHome) : getDefaultCodexHome();
   const timeout = resolveCodexTimeout(timeoutSec);
   const absOut = path.resolve(out);
@@ -315,7 +356,7 @@ export async function runCodex({
     })
     .join('');
   const mode = refs.length > 0 ? 'EDIT flow' : 'tool';
-  const msg = `${loadRefs}Read the image spec in ./${specName}. Use your built-in image_gen ${mode} to make exactly ONE image from that spec, then copy the final PNG to ./${relOut} and reply with that path only. Do not write code, HTML or SVG.\n`;
+  const msg = `${loadRefs}Read the image spec in ./${specName}. Use your built-in image_gen ${mode} to make exactly ONE image from that spec, then copy the final PNG to ./${relOut} and reply with that path only. Do not write code, HTML or SVG, and never copy any pre-existing image if image_gen is unavailable.\n`;
 
   const hadMtime = statMtimeMs(absOut);
   const sinceMs = Date.now();
@@ -323,11 +364,32 @@ export async function runCodex({
 
   let run;
   try {
-    const args = useFileStore
-      ? ['exec', '-c', 'cli_auth_credentials_store=file', '-s', 'workspace-write', '--skip-git-repo-check', '-']
-      : ['exec', '-s', 'workspace-write', '--skip-git-repo-check', '-'];
+    const buildExecArgs = (ignoreUserConfig) => [
+      'exec',
+      ...(ignoreUserConfig ? ['--ignore-user-config'] : []),
+      '-m', codexModel,
+      '-c', `model_reasoning_effort=${DEFAULT_CODEX_REASONING_EFFORT}`,
+      '-c', 'model_provider=openai',
+      '-c', 'approval_policy=never',
+      ...(useFileStore ? ['-c', 'cli_auth_credentials_store=file'] : []),
+      '-s', 'workspace-write',
+      '--skip-git-repo-check',
+      '-',
+    ];
     const env = codexHome ? { ...process.env, CODEX_HOME: effectiveCodexHome } : null;
-    run = await spawnWithTimeout(bin, args, { cwd: execCwd, stdin: msg, env, timeoutMs: timeout * 1000 });
+    const timeoutMs = timeout * 1000;
+    run = await spawnWithTimeout(bin, buildExecArgs(true), { cwd: execCwd, stdin: msg, env, timeoutMs });
+    if (
+      run.status === 'done' &&
+      run.exitCode !== 0 &&
+      statMtimeMs(absOut) === hadMtime &&
+      UNSUPPORTED_IGNORE_CONFIG_RE.test(run.log || '')
+    ) {
+      const remainingMs = timeoutMs - Math.round(performance.now() - t0);
+      if (remainingMs > 0) {
+        run = await spawnWithTimeout(bin, buildExecArgs(false), { cwd: execCwd, stdin: msg, env, timeoutMs: remainingMs });
+      }
+    }
   } finally {
     try { fs.unlinkSync(specPath); } catch {}
   }
@@ -349,10 +411,11 @@ export async function runCodex({
   }
 
   const log = run.log;
+  const reportedModel = `codex image_gen (${codexModel}, ChatGPT subscription)`;
   const nowMtime = statMtimeMs(absOut);
   const fresh = nowMtime !== null && (hadMtime === null || nowMtime > hadMtime) && nowMtime >= sinceMs - 1000;
   if (fresh && imageOk(absOut)) {
-    return { error: null, secs, model: 'codex image_gen (ChatGPT subscription)', quota: false, recovered: false };
+    return { error: null, secs, model: reportedModel, quota: false, recovered: false };
   }
 
   const quota = codexQuota(log);
@@ -375,7 +438,7 @@ export async function runCodex({
     try { fs.unlinkSync(absOut); } catch {}
     fs.copyFileSync(rec, absOut);
     if (imageOk(absOut)) {
-      return { error: null, secs, model: 'codex image_gen (ChatGPT subscription)', quota: false, recovered: true };
+      return { error: null, secs, model: reportedModel, quota: false, recovered: true };
     }
   }
 
@@ -534,24 +597,30 @@ export function doctor({ hasOpenAiKey = false, defaultOut = null } = {}) {
   const hasAuth = fs.existsSync(authPath);
   const hasGenDir = fs.existsSync(genDir);
   const pool = listAccounts();
+  const modelCheck = resolveCodexModel();
 
-  const issues = [];
+  const errors = [];
+  const warnings = [];
   if (!bin) {
-    issues.push({ msg: 'codex CLI not found on PATH', fix: 'npm install -g @openai/codex && codex-image login' });
+    errors.push({ msg: 'codex CLI not found on PATH', fix: 'npm install -g @openai/codex && codex-image login' });
   } else if (!hasAuth && pool.logged_in_count === 0) {
-    issues.push({
+    warnings.push({
       msg: `no auth.json found in ${codexHome} (may still be signed in via OS keychain)`,
       fix: 'run `codex-image login` (or `codex login`) if generation fails with auth error',
     });
   }
+  if (!modelCheck.ok) {
+    errors.push(modelCheck.error);
+  }
 
   return {
-    ok: Boolean(bin),
+    ok: errors.length === 0,
     node: process.version,
     codex: {
       installed: Boolean(bin),
       bin,
       version,
+      model: modelCheck.ok ? modelCheck.model : null,
       codex_home: codexHome,
       auth_file_present: hasAuth,
       generated_images_dir_present: hasGenDir,
@@ -577,7 +646,7 @@ export function doctor({ hasOpenAiKey = false, defaultOut = null } = {}) {
       note: 'Opt-in only via api="openai" / --api openai. Default path always uses ChatGPT subscription via Codex CLI.',
     },
     ...(defaultOut ? { default_output: defaultOut } : {}),
-    warnings: bin && issues.length > 0 ? issues : [],
-    errors: bin ? [] : issues,
+    warnings,
+    errors,
   };
 }

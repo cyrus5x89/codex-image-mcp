@@ -127,6 +127,7 @@ console.log('Signed in');
       CODEX_IMAGE_CONFIG_PATH: cfgPath,
       CODEX_IMAGE_ACCOUNTS_DIR: undefined,
       CODEX_IMAGE_CODEX_BIN: fakeBin,
+      CODEX_IMAGE_CODEX_MODEL: '',
     },
     async () => {
       // Auto-name picks account-2 since default is already logged in
@@ -233,6 +234,7 @@ console.log(outFile);
       CODEX_IMAGE_CONFIG_PATH: cfgPath,
       CODEX_IMAGE_ACCOUNTS_DIR: undefined,
       CODEX_IMAGE_CODEX_BIN: fakeBin,
+      CODEX_IMAGE_CODEX_MODEL: '',
     },
     async () => {
       // Run 1: default hits 429 -> automatically fails over to acc2 in the SAME call
@@ -269,7 +271,24 @@ console.log(outFile);
       const newCalls2 = fs.readFileSync(callsPath, 'utf8').trim().split('\n').slice(callsBefore2).map((l) => JSON.parse(l));
       assert.equal(newCalls2.length, 1);
       assert.equal(newCalls2[0].home, acc2Home);
-      assert.ok(newCalls2[0].args.includes('cli_auth_credentials_store=file'));
+      assert.deepEqual(newCalls2[0].args, [
+        'exec',
+        '--ignore-user-config',
+        '-m',
+        'gpt-6.2-sol',
+        '-c',
+        'model_reasoning_effort=low',
+        '-c',
+        'model_provider=openai',
+        '-c',
+        'approval_policy=never',
+        '-c',
+        'cli_auth_credentials_store=file',
+        '-s',
+        'workspace-write',
+        '--skip-git-repo-check',
+        '-',
+      ]);
 
       // Run 3: now acc2 ALSO hits quota -> returns quota exit 5 with earliest resets_at
       fs.writeFileSync(
@@ -476,6 +495,7 @@ console.log(outFile);
       CODEX_IMAGE_CONFIG_PATH: cfgPath,
       CODEX_IMAGE_ACCOUNTS_DIR: undefined,
       CODEX_IMAGE_CODEX_BIN: fakeBin,
+      CODEX_IMAGE_CODEX_MODEL: '',
     },
     async () => {
       setActiveAccount('default');
@@ -547,6 +567,41 @@ console.log(outFile);
       for (const e of batch.errors) {
         assert.ok(e.resets_at, `expected resets_at on ${JSON.stringify(e)}`);
       }
+    },
+  );
+});
+
+test('removeAccount picks next remaining named account in natural order before falling back to default', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-acc-rm-order-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const defaultHome = path.join(dir, 'default-codex');
+  const cfgPath = path.join(dir, 'cfg', 'config.json');
+  const accountsRoot = path.join(dir, 'cfg', 'accounts');
+  writeFakeAuth(defaultHome, 'main@example.com', 'plus');
+  writeFakeAuth(path.join(accountsRoot, 'account-2'), 'two@example.com', 'plus');
+  writeFakeAuth(path.join(accountsRoot, 'account-3'), 'three@example.com', 'plus');
+  writeFakeAuth(path.join(accountsRoot, 'account-10'), 'ten@example.com', 'plus');
+
+  await withEnv(
+    {
+      CODEX_HOME: defaultHome,
+      CODEX_IMAGE_CONFIG_PATH: cfgPath,
+      CODEX_IMAGE_ACCOUNTS_DIR: undefined,
+    },
+    async () => {
+      setActiveAccount('account-2');
+      const res1 = removeAccount('account-2');
+      assert.equal(res1.ok, true);
+      assert.equal(res1.active, 'account-3');
+
+      const res2 = removeAccount('account-3');
+      assert.equal(res2.ok, true);
+      assert.equal(res2.active, 'account-10');
+
+      const res3 = removeAccount('account-10');
+      assert.equal(res3.ok, true);
+      assert.equal(res3.active, 'default');
     },
   );
 });

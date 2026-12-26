@@ -156,6 +156,9 @@ function emit(result, asText) {
       console.log(result.prompt);
     } else if (result.codex) {
       console.log(`codex: ${result.codex.installed ? `${result.codex.version || 'installed'} (${result.codex.bin})` : 'NOT FOUND'}`);
+      if (result.codex.model) {
+        console.log(`codex model: ${result.codex.model}`);
+      }
       if (result.accounts) {
         console.log(`accounts: ${result.accounts.ready_count}/${result.accounts.total_count} ready (active: ${result.accounts.active})`);
         printAccountLines(result.accounts.list);

@@ -107,6 +107,7 @@ Key options:
 | `CODEX_IMAGE_ACCOUNTS_DIR` | Override isolated accounts root (default `~/.config/codex-image-mcp/accounts`) |
 | `CODEX_HOME` | Override default Codex home (default `~/.codex`) |
 | `CODEX_IMAGE_CODEX_BIN` | Explicit path to `codex` binary |
+| `CODEX_IMAGE_CODEX_MODEL` | Locked Codex agent model for built-in `image_gen` (default `gpt-6.2-sol`; rejects OpenAI Images API slugs like `gpt-image-*`, `chatgpt-image-*`, `dall-e-*`) |
 | `CODEX_IMAGE_CODEX_TIMEOUT` | Codex timeout override in seconds (`1..899`, default `900`) |
 | `CODEX_IMAGE_MAX_WORKERS` | Max concurrent variant workers (`1..3`, default `3`) |
 | `OPENAI_API_KEY` | Opt-in paid OpenAI Images API key (`api="openai"` only) |

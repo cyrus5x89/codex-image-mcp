@@ -435,7 +435,11 @@ export function removeAccount(name) {
   }
   delete state.accounts[target];
   if (state.active === target) {
-    state.active = Object.keys(state.accounts)[0] || DEFAULT_ACCOUNT;
+    const named = Object.keys(state.accounts)
+      .filter((k) => k !== DEFAULT_ACCOUNT)
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    const nextLoggedIn = named.find((k) => readAuthMeta(getAccountCodexHome(k)).logged_in);
+    state.active = nextLoggedIn || named[0] || DEFAULT_ACCOUNT;
   }
   writeAccountsState(state);
   return { ...listAccounts(), removed: target };

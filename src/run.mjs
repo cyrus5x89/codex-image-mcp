@@ -3,7 +3,7 @@ import path from 'node:path';
 import { aspectDrift, claimImagePaths, expandHome, hasControlPathChars, imageOk } from './image.mjs';
 import { resolveDefaultOutDir } from './config.mjs';
 import { buildPrompt, loadPresets, parseLooks, slugifyName, validateName } from './prompt.mjs';
-import { findCodexBin, QUOTA_EXIT, runCodex } from './codex.mjs';
+import { findCodexBin, QUOTA_EXIT, resolveCodexModel, runCodex } from './codex.mjs';
 import { formatLocalEpoch, getCandidateAccounts, markAccountCooldown, markAccountUsed } from './accounts.mjs';
 import { resolveOpenAiKey, runOpenAi, validateApiKey, validateLocalTestUrl } from './openai.mjs';
 
@@ -156,6 +156,10 @@ export async function runImage(opts = {}) {
           fix: 'npm install -g @openai/codex && codex-image login',
         }],
       };
+    }
+    const codexModelCheck = resolveCodexModel();
+    if (!codexModelCheck.ok) {
+      return { ok: false, errors: [codexModelCheck.error] };
     }
     codexPool = getCandidateAccounts({ account: opts.account ?? null });
     if (!codexPool.ok) {

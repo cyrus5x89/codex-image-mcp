@@ -63,6 +63,7 @@ console.log(outFile);
       HOME: dir,
       USERPROFILE: dir,
       CODEX_IMAGE_CODEX_BIN: fakeBin,
+      CODEX_IMAGE_CODEX_MODEL: '',
       CODEX_HOME: path.join(dir, 'codex-home'),
       CODEX_IMAGE_CONFIG_PATH: path.join(dir, 'config.json'),
       CODEX_IMAGE_OUT_DIR: '',
@@ -102,6 +103,7 @@ console.log(outFile);
     const doc = parsePayload(await recv());
     assert.equal(doc.ok, true);
     assert.equal(doc.codex.version, 'codex-cli 0.99.0-test');
+    assert.equal(doc.codex.model, 'gpt-6.2-sol');
 
     send({
       id: 6,
